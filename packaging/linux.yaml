@@ -28,6 +28,10 @@ overrides:
 contents:
   - src: open_inphic/*.py
     dst: /usr/lib/open-inphic/open_inphic/
+  - src: open_inphic/ui/open-inphic.png
+    dst: /usr/share/icons/hicolor/256x256/apps/open-inphic.png
+  - src: open_inphic/ui/open-inphic.png
+    dst: /usr/lib/open-inphic/open_inphic/ui/open-inphic.png
   - src: open_inphic/ui/*.qml
     dst: /usr/lib/open-inphic/open_inphic/ui/
   - src: build/launchers/*

@@ -8,7 +8,6 @@ from unittest.mock import patch
 from PyQt6.QtCore import QObject, QUrl
 from PyQt6.QtQml import QQmlApplicationEngine
 from PyQt6.QtQuick import QQuickWindow
-from PyQt6.QtQuickControls2 import QQuickStyle
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
 
 from open_inphic.gui import Controller
@@ -105,7 +104,6 @@ class ControllerTest(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
         cls.app.setQuitOnLastWindowClosed(False)
-        QQuickStyle.setStyle("Material")
 
     def setUp(self):
         self.mouse = FakeMouse()

@@ -15,7 +15,9 @@ _commit=834ee5f55630b14307abec76ed13e5c76ec805b0
 source=("$pkgname-$pkgver.tar.gz::$url/archive/$_commit.tar.gz"
         'open-inphic.desktop')
 sha256sums=('d83309bda2f90ac399a7bf75b2ba8bef33479d5d5bdc87fe0b0b6ac2a61cb2c1'
-            '022438a9257bfd2c70e4f9b1bf0d8212d0408d1dc4c3028ce9e67dd45d0db2bd')
+            '0a1cbc51be31b38e97897017af81af1a35edeff3a1973d8b8502d3d3dc1ae5a0')
+
+export PYTHONNOUSERSITE=1
 
 prepare() {
   cd "$pkgname-$_commit"

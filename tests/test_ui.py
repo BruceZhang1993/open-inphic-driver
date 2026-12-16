@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 from PyQt6.QtCore import Q_ARG, QMetaObject, QObject, QPoint, QPointF, Qt, QUrl
 from PyQt6.QtQml import QQmlApplicationEngine
-from PyQt6.QtQuickControls2 import QQuickStyle
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
 
@@ -29,7 +28,7 @@ FIELDS = ["dpiValue", "operationStatus"]
 SWITCHES = ["flag_ultra_low_delay", "flag_ultra_low_power", "flag_ripple_control",
             "flag_move_wake_up", "flag_line_correct"]
 PROGRESS = ["upgradeProgress"]
-CHECKS = ["forceUpgrade"]
+CHECKS = ["forceUpgrade", "autostart"]
 
 
 class UiTest(unittest.TestCase):
@@ -37,7 +36,6 @@ class UiTest(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
         cls.app.setQuitOnLastWindowClosed(False)
-        QQuickStyle.setStyle("Material")
 
     def setUp(self):
         self.mouse = FakeMouse()
@@ -61,6 +59,21 @@ class UiTest(unittest.TestCase):
         self.engine.load(QUrl.fromLocalFile(str(qml)))
         self.window, = self.engine.rootObjects()
         self.settle()
+
+    def test_autostart(self):
+        with tempfile.TemporaryDirectory() as config:
+            entry = Path(config) / "autostart" / "open-inphic.desktop"
+            self.controller._autostart = entry
+            self.controller.autostartChanged.emit()
+            option = self.item("autostart")
+            self.assertFalse(option.property("checked"))
+            for enabled in (True, False):
+                option.setProperty("checked", enabled)
+                QMetaObject.invokeMethod(option, "toggled")
+                self.assertEqual(entry.exists(), enabled)
+                self.assertEqual(self.controller.autostart, enabled)
+                if enabled:
+                    self.assertIn(" --autostart", entry.read_text())
 
     def settle(self, timeout=3.0):
         deadline = time.monotonic() + timeout
@@ -131,14 +144,25 @@ class UiTest(unittest.TestCase):
         for width in (640, 520, 448):
             window = self.open_window(width)
             self.assertEqual(window.width(), width)
-            for name in names:
-                item = window.findChild(QObject, name)
-                self.assertIsNotNone(item, f"缺少控件 {name}")
-                pos = item.mapToItem(window.contentItem(), QPointF(0, 0))
-                right = pos.x() + item.property("width")
-                self.assertLessEqual(right, width + 0.5, f"{name} 在 {width}px 下超出窗口")
+            tabs = window.findChild(QObject, "settingsTabs")
+            for page in range(4):
+                tabs.setProperty("currentIndex", page)
+                if page == 1:
+                    window.findChild(QObject, "ledEffect").setProperty("currentIndex", 2)
+                QTest.qWait(50)
+                for name in names:
+                    item = window.findChild(QObject, name)
+                    self.assertIsNotNone(item, f"缺少控件 {name}")
+                    if not item.property("visible"):
+                        continue
+                    pos = item.mapToItem(window.contentItem(), QPointF(0, 0))
+                    right = pos.x() + item.property("width")
+                    self.assertLessEqual(right, width + 0.5, f"{name} 在 {width}px 下超出窗口")
 
     def test_led_panel_controls_share_one_action_column(self):
+        self.select("settingsTabs", 1)
+        self.select("ledEffect", 2)
+        self.settle()
         widths = {name: self.item(name).property("width")
                   for name in ("ledEffect", "ledBrightness", "ledSpeed")}
         self.assertEqual(len(set(widths.values())), 1, widths)
@@ -146,6 +170,39 @@ class UiTest(unittest.TestCase):
                   for name in ("sleepTime", "deepSleepTime")}
         self.assertEqual(len(sleeps), 1)
         self.assertGreater(self.item("applyLed").property("width"), 0)
+
+    def test_settings_pages_and_led_parameters(self):
+        self.assertTrue(self.item("dpiValue").property("visible"))
+        self.assertFalse(self.item("ledEffect").property("visible"))
+        self.select("settingsTabs", 1)
+        for index, brightness, speed in [(0, False, False), (2, True, True), (4, True, False)]:
+            self.select("ledEffect", index)
+            self.assertEqual(self.item("ledBrightness").property("visible"), brightness)
+            self.assertEqual(self.item("ledSpeed").property("visible"), speed)
+        self.assertEqual(self.mouse.calls, [])
+
+    def test_constant_light_preserves_hidden_speed(self):
+        self.select("settingsTabs", 1)
+        speed = self.mouse.settings.led.speed
+        self.select("ledEffect", 2)
+        self.select("ledSpeed", speed)
+        self.select("ledEffect", 4)
+        self.click("applyLed")
+        self.assertEqual(self.mouse.settings.led.mode, 5)
+        self.assertEqual(self.mouse.settings.led.speed, speed)
+
+    def test_low_power_gates_both_polling_rates(self):
+        for low_power in (True, False):
+            self.controller.set_flag("ultra_low_power", low_power)
+            self.settle()
+            for name in ("pollingRate", "usbPollingRate", "applyRate", "applyUsbRate"):
+                self.assertEqual(self.item(name).property("enabled"), not low_power)
+
+    def test_unsupported_dpi_suggests_device_value(self):
+        self.item("dpiValue").setProperty("text", "2411")
+        self.assertFalse(self.item("applyDpi").property("enabled"))
+        self.assertIn("2400 DPI", self.item("dpiHint").property("text"))
+        self.assertEqual(self.mouse.calls, [])
 
     def test_apply_buttons_dispatch_to_the_controller(self):
         self.select("configMode", 2)
@@ -168,6 +225,7 @@ class UiTest(unittest.TestCase):
         self.click("applyUsbRate")
         self.assertEqual(self.mouse.calls[-1], ("usb_rate", RATES[2], None))
 
+        self.select("settingsTabs", 1)
         self.select("ledEffect", 2)
         self.select("ledBrightness", 1)
         self.select("ledSpeed", 0)
@@ -215,6 +273,8 @@ class UiTest(unittest.TestCase):
     def test_switches_react_to_real_clicks(self):
         self.window.resize(640, 900)
         self.settle(1.0)
+        self.select("settingsTabs", 2)
+        self.settle()
         scroll = self.item("scroll")
         flickable = scroll.property("contentItem")
         switch = self.item("flag_ripple_control")

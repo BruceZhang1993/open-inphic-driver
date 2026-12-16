@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 ApplicationWindow {
@@ -8,23 +7,14 @@ ApplicationWindow {
 
     required property var backend
     property bool allowExit: false
-    readonly property bool darkMode: Material.theme === Material.Dark
-    readonly property color surface: darkMode ? "#232c37" : "#ffffff"
-    readonly property color borderColor: darkMode ? "#384858" : "#dce5ed"
-    readonly property color textColor: darkMode ? "#ecf2f8" : "#192734"
-    readonly property color mutedColor: darkMode ? "#a8b8c8" : "#4a6073"
     readonly property bool editable: backend.device.configurable && !backend.busy
 
     title: "INPHIC X9 PRO"
     width: 640
-    height: 860
+    height: 720
     minimumWidth: 448
     minimumHeight: 420
     visible: true
-    color: darkMode ? "#19212b" : "#eff4f8"
-
-    Material.theme: Material.System
-    Material.accent: Material.Teal
 
     onClosing: close => {
         if (window.allowExit)
@@ -66,6 +56,23 @@ ApplicationWindow {
         }
     }
 
+    header: TabBar {
+        id: tabs
+        objectName: "settingsTabs"
+        onCurrentIndexChanged: scroll.contentItem.contentY = 0
+        TabButton { text: "指针性能" }
+        TabButton { text: "灯效与休眠" }
+        TabButton { text: "高级功能" }
+        TabButton { text: "固件升级" }
+    }
+
+    footer: Label {
+        objectName: "operationStatus"
+        padding: 10
+        text: window.backend.message
+        wrapMode: Text.Wrap
+    }
+
     ScrollView {
         id: scroll
         objectName: "scroll"
@@ -74,9 +81,9 @@ ApplicationWindow {
         clip: true
 
         ColumnLayout {
-            x: 24
-            y: 20
-            width: scroll.availableWidth - 48
+            x: 12
+            y: 12
+            width: scroll.availableWidth - 24
             spacing: 12
 
             RowLayout {
@@ -90,9 +97,7 @@ ApplicationWindow {
                         text: window.backend.device.online && window.backend.device.model !== "—"
                             ? "INPHIC " + window.backend.device.model
                             : "INPHIC X9 PRO"
-                        font.pixelSize: 27
                         font.weight: Font.DemiBold
-                        color: window.textColor
                     }
 
                     Label {
@@ -100,11 +105,20 @@ ApplicationWindow {
                         text: window.backend.device.online ? window.backend.device.connection + " · 在线"
                             : window.backend.device.connected ? window.backend.device.connection + " · 鼠标离线"
                             : "等待连接"
-                        color: window.mutedColor
                     }
                 }
 
                 Item { Layout.fillWidth: true }
+
+                CheckBox {
+                    objectName: "autostart"
+                    text: "开机自启动"
+                    checked: window.backend.autostart
+                    onToggled: {
+                        window.backend.setAutostart(checked)
+                        checked = window.backend.autostart
+                    }
+                }
 
                 Button {
                     objectName: "refresh"
@@ -138,10 +152,10 @@ ApplicationWindow {
             }
 
             Panel {
-                Label { text: "配置模式"; font.pixelSize: 16; font.weight: Font.DemiBold; color: window.textColor }
+                visible: tabs.currentIndex === 0
+                Label { text: "配置模式"; font.weight: Font.DemiBold }
                 Label {
-                    text: "每个模式各自保存 DPI 档位、回报率和灯效。"
-                    color: window.mutedColor
+                    text: "每个配置分别记住当前 DPI 档位和两种连接的回报率。"
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -161,7 +175,7 @@ ApplicationWindow {
 
                     Button {
                         objectName: "applyMode"
-                        text: "应用"
+                        text: "切换配置"
                         enabled: window.editable && modeBox.currentIndex >= 0
                         onClicked: window.backend.set_mode(modeBox.currentIndex)
                     }
@@ -169,11 +183,17 @@ ApplicationWindow {
             }
 
             Panel {
-                Label { text: "灵敏度"; font.pixelSize: 16; font.weight: Font.DemiBold; color: window.textColor }
+                visible: tabs.currentIndex === 0
+                Label { text: "指针速度（DPI）"; font.weight: Font.DemiBold }
 
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: "选择档位后，可切换到该档，也可只修改该档的 DPI。数值越大，指针移动越快。"
+                }
                 RowLayout {
                     Layout.fillWidth: true
-
+                    Label { text: "目标档位" }
                     ComboBox {
                         id: slotBox
                         objectName: "dpiSlot"
@@ -198,8 +218,11 @@ ApplicationWindow {
                 RowLayout {
                     Layout.fillWidth: true
 
+                    Label { text: "档位数值" }
                     TextField {
                         id: dpiField
+                        readonly property var values: window.backend.editor.supportedDpi
+                        readonly property bool supported: acceptableInput && values.includes(Number(text))
                         objectName: "dpiValue"
                         Layout.fillWidth: true
                         placeholderText: "档位数值（DPI）"
@@ -212,21 +235,32 @@ ApplicationWindow {
 
                     Button {
                         objectName: "applyDpi"
-                        text: "设置 DPI"
-                        enabled: dpiField.enabled && dpiField.acceptableInput
+                        text: "保存数值"
+                        enabled: dpiField.enabled && dpiField.supported
                         onClicked: window.backend.set_dpi(
                             window.backend.device.slotNumbers[slotBox.currentIndex],
                             Number(dpiField.text)
                         )
                     }
                 }
+                Label {
+                    objectName: "dpiHint"
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    visible: dpiField.enabled && !dpiField.supported && dpiField.values.length > 0
+                    text: visible ? "设备不支持该数值，最接近的可用值为 " + dpiField.values.reduce(
+                        (a, b) => Math.abs(a - Number(dpiField.text)) <= Math.abs(b - Number(dpiField.text)) ? a : b
+                    ) + " DPI。" : ""
+                }
             }
 
             Panel {
-                Label { text: "回报率"; font.pixelSize: 16; font.weight: Font.DemiBold; color: window.textColor }
+                visible: tabs.currentIndex === 0
+                Label { text: "回报率"; font.weight: Font.DemiBold }
                 Label {
-                    text: "有线回报率仅在 USB 直连时生效，无线回报率在 2.4G 模式下生效。"
-                    color: window.mutedColor
+                    text: window.backend.device.flags.ultra_low_power
+                        ? "超低功耗已开启，回报率固定为 125 Hz。请先在「高级功能」中关闭超低功耗。"
+                        : "回报率越高，鼠标每秒上报的位置越多。两种连接分别保存。"
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -234,7 +268,7 @@ ApplicationWindow {
                 RowLayout {
                     Layout.fillWidth: true
 
-                    Label { text: "2.4G"; color: window.mutedColor; Layout.preferredWidth: 52 }
+                    Label { text: "2.4G"; Layout.preferredWidth: 52 }
 
                     ComboBox {
                         id: rateBox
@@ -242,14 +276,14 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         model: window.backend.editor.rateLabels
                         currentIndex: -1
-                        enabled: window.editable
+                        enabled: window.editable && !window.backend.device.flags.ultra_low_power
                         Accessible.name: "2.4G 回报率"
                     }
 
                     Button {
                         objectName: "applyRate"
-                        text: "应用"
-                        enabled: window.editable && rateBox.currentIndex >= 0
+                        text: "保存"
+                        enabled: rateBox.enabled && rateBox.currentIndex >= 0
                         onClicked: window.backend.set_rate(rateBox.currentIndex)
                     }
                 }
@@ -257,7 +291,7 @@ ApplicationWindow {
                 RowLayout {
                     Layout.fillWidth: true
 
-                    Label { text: "有线"; color: window.mutedColor; Layout.preferredWidth: 52 }
+                    Label { text: "有线"; Layout.preferredWidth: 52 }
 
                     ComboBox {
                         id: usbRateBox
@@ -265,24 +299,24 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         model: window.backend.editor.rateLabels
                         currentIndex: -1
-                        enabled: window.editable
+                        enabled: window.editable && !window.backend.device.flags.ultra_low_power
                         Accessible.name: "有线回报率"
                     }
 
                     Button {
                         objectName: "applyUsbRate"
-                        text: "应用"
-                        enabled: window.editable && usbRateBox.currentIndex >= 0
+                        text: "保存"
+                        enabled: usbRateBox.enabled && usbRateBox.currentIndex >= 0
                         onClicked: window.backend.set_usb_rate(usbRateBox.currentIndex)
                     }
                 }
             }
 
             Panel {
-                Label { text: "灯效"; font.pixelSize: 16; font.weight: Font.DemiBold; color: window.textColor }
+                visible: tabs.currentIndex === 1
+                Label { text: "灯效"; font.weight: Font.DemiBold }
                 Label {
-                    text: "亮度 0 最暗、3 最亮；速度 0 最慢、3 最快。"
-                    color: window.mutedColor
+                    text: "选择灯效后，可调整该模式支持的参数。"
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -297,9 +331,10 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            Label { text: "模式"; color: window.mutedColor; Layout.preferredWidth: 52 }
+                            Label { text: "模式"; Layout.preferredWidth: 52 }
                             ComboBox {
                                 id: ledEffectBox
+                                readonly property int effect: window.backend.editor.ledEffects[currentIndex] ?? -1
                                 objectName: "ledEffect"
                                 Layout.fillWidth: true
                                 model: window.backend.editor.ledEffectLabels
@@ -311,12 +346,13 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            Label { text: "亮度"; color: window.mutedColor; Layout.preferredWidth: 52 }
+                            visible: ledEffectBox.effect !== 1
+                            Label { text: "亮度"; Layout.preferredWidth: 52 }
                             ComboBox {
                                 id: ledBrightnessBox
                                 objectName: "ledBrightness"
                                 Layout.fillWidth: true
-                                model: [0, 1, 2, 3]
+                                model: ["最暗", "较暗", "较亮", "最亮"]
                                 currentIndex: -1
                                 enabled: window.editable
                                 Accessible.name: "亮度"
@@ -325,12 +361,13 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            Label { text: "速度"; color: window.mutedColor; Layout.preferredWidth: 52 }
+                            visible: ledEffectBox.effect !== 1 && ledEffectBox.effect !== 5
+                            Label { text: "速度"; Layout.preferredWidth: 52 }
                             ComboBox {
                                 id: ledSpeedBox
                                 objectName: "ledSpeed"
                                 Layout.fillWidth: true
-                                model: [0, 1, 2, 3]
+                                model: ["最慢", "较慢", "较快", "最快"]
                                 currentIndex: -1
                                 enabled: window.editable
                                 Accessible.name: "速度"
@@ -340,24 +377,26 @@ ApplicationWindow {
 
                     Button {
                         objectName: "applyLed"
-                        text: "应用"
-                        Layout.preferredWidth: 76
+                        text: "保存灯效"
+                        Layout.minimumWidth: 88
                         Layout.alignment: Qt.AlignVCenter
                         enabled: window.editable && ledEffectBox.currentIndex >= 0
                         onClicked: window.backend.apply_led(
                             ledEffectBox.currentIndex,
-                            ledBrightnessBox.currentIndex,
-                            ledSpeedBox.currentIndex
+                            ledBrightnessBox.visible ? ledBrightnessBox.currentIndex : window.backend.device.ledBrightness,
+                            ledSpeedBox.visible ? ledSpeedBox.currentIndex : 3 - window.backend.device.ledSpeed
                         )
                     }
                 }
             }
 
             Panel {
-                Label { text: "休眠"; font.pixelSize: 16; font.weight: Font.DemiBold; color: window.textColor }
+                visible: tabs.currentIndex === 1
+                Label { text: "休眠"; font.weight: Font.DemiBold }
                 Label {
-                    text: "鼠标静止超过一级休眠时间后进入休眠，继续静止超过深度休眠时间进入睡眠。"
-                    color: window.mutedColor
+                    text: sleepConnection.currentIndex === 1
+                        ? "蓝牙休眠使用设备代码，实际时长尚未确认。"
+                        : "鼠标静止后先进入一级休眠，继续静止后进入深度休眠。"
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -365,7 +404,8 @@ ApplicationWindow {
                 ComboBox {
                     id: sleepConnection
                     objectName: "sleepConnection"
-                    model: ["2.4G", "蓝牙（设备代码）"]
+                    Layout.fillWidth: true
+                    model: ["2.4G 休眠", "蓝牙休眠"]
                     enabled: window.editable
                     Accessible.name: "休眠设置的连接方式"
                     onActivated: window.syncSleep()
@@ -381,13 +421,13 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            Label { text: "一级"; color: window.mutedColor; Layout.preferredWidth: 52 }
+                            Label { text: "一级"; Layout.preferredWidth: 52 }
                             ComboBox {
                                 id: sleepBox
                                 objectName: "sleepTime"
                                 Layout.fillWidth: true
                                 model: sleepConnection.currentIndex === 1
-                                    ? ["0", "1", "2", "3", "4", "5", "6", "7"]
+                                    ? ["代码 0", "代码 1", "代码 2", "代码 3", "代码 4", "代码 5", "代码 6", "代码 7"]
                                     : window.backend.editor.sleepLabels
                                 currentIndex: -1
                                 enabled: window.editable
@@ -397,7 +437,7 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
-                            Label { text: "深度"; color: window.mutedColor; Layout.preferredWidth: 52 }
+                            Label { text: "深度"; Layout.preferredWidth: 52 }
                             ComboBox {
                                 id: deepSleepBox
                                 objectName: "deepSleepTime"
@@ -413,8 +453,8 @@ ApplicationWindow {
 
                     Button {
                         objectName: "applySleep"
-                        text: "应用"
-                        Layout.preferredWidth: 76
+                        text: "保存休眠"
+                        Layout.minimumWidth: 88
                         Layout.alignment: Qt.AlignVCenter
                         enabled: window.editable && sleepBox.currentIndex >= 0 && deepSleepBox.currentIndex >= 0
                         onClicked: window.backend.set_sleep(sleepBox.currentIndex, deepSleepBox.currentIndex,
@@ -424,10 +464,10 @@ ApplicationWindow {
             }
 
             Panel {
-                Label { text: "高级功能"; font.pixelSize: 16; font.weight: Font.DemiBold; color: window.textColor }
+                visible: tabs.currentIndex === 2
+                Label { text: "高级功能"; font.weight: Font.DemiBold }
                 Label {
-                    text: "开关立即生效，写入后会回读确认。"
-                    color: window.mutedColor
+                    text: "此页调整立即写入鼠标。部分功能的实际效果取决于固件。"
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -440,11 +480,9 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: 2
 
-                        Label { text: "鼠标抬起高度"; color: window.textColor }
+                        Label { text: "鼠标抬起高度" }
                         Label {
-                            text: "设置鼠标抬起时的高度"
-                            color: window.mutedColor
-                            font.pixelSize: 12
+                            text: "鼠标抬离桌面达到此高度时，指针停止移动。"
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -471,11 +509,9 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: 2
 
-                        Label { text: "超低延迟"; color: window.textColor }
+                        Label { text: "超低延迟" }
                         Label {
-                            text: "开启超低延迟之后鼠标画线更及时"
-                            color: window.mutedColor
-                            font.pixelSize: 12
+                            text: "减少移动鼠标到指针响应之间的延迟。"
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -502,11 +538,9 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: 2
 
-                        Label { text: "超低功耗"; color: window.textColor }
+                        Label { text: "超低功耗" }
                         Label {
-                            text: "开启超低功耗之后鼠标更省电。开启后回报率固定为 125 Hz，需要修改回报率请先关闭。"
-                            color: window.mutedColor
-                            font.pixelSize: 12
+                            text: "将回报率固定为 125 Hz 以节省电量。调整回报率前请先关闭此项。"
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -533,11 +567,9 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: 2
 
-                        Label { text: "波纹控制"; color: window.textColor }
+                        Label { text: "波纹控制" }
                         Label {
-                            text: "开启波纹控制之后鼠标会在高速情况下进行算法修正消除波浪形的抖动"
-                            color: window.mutedColor
-                            font.pixelSize: 12
+                            text: "减轻快速移动时指针轨迹的抖动。"
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -564,11 +596,9 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: 2
 
-                        Label { text: "移动唤醒"; color: window.textColor }
+                        Label { text: "移动唤醒" }
                         Label {
-                            text: "开启移动唤醒之后鼠标进入深度休眠可以通过移动唤醒鼠标"
-                            color: window.mutedColor
-                            font.pixelSize: 12
+                            text: "深度休眠后，移动鼠标即可唤醒。"
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -595,11 +625,9 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: 2
 
-                        Label { text: "直线修正"; color: window.textColor }
+                        Label { text: "直线修正" }
                         Label {
-                            text: "开启直线修正之后鼠标更容易画出直线"
-                            color: window.mutedColor
-                            font.pixelSize: 12
+                            text: "自动修正细微偏移，方便画直线。"
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
@@ -620,10 +648,10 @@ ApplicationWindow {
             }
 
             Panel {
-                Label { text: "固件升级"; font.pixelSize: 16; font.weight: Font.DemiBold; color: window.textColor }
+                visible: tabs.currentIndex === 3
+                Label { text: "固件升级"; font.weight: Font.DemiBold }
                 Label {
                     text: "固件升级需要把鼠标切换到 USB 有线模式并用数据线连接。升级开始前会自动备份原 Flash，过程中请勿断开 USB。"
-                    color: window.mutedColor
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -632,7 +660,6 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     text: "当前鼠标固件 " + window.backend.device.firmware
                         + " · 接收器固件 " + window.backend.device.receiverFirmware
-                    color: window.textColor
                     wrapMode: Text.WordWrap
                 }
 
@@ -640,7 +667,6 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     text: window.backend.firmwareFileInfo.length > 0
                         ? window.backend.firmwareFileInfo : "未选择固件文件"
-                    color: window.mutedColor
                     wrapMode: Text.WordWrap
                     maximumLineCount: 2
                     elide: Text.ElideRight
@@ -693,14 +719,6 @@ ApplicationWindow {
                 }
             }
 
-            Label {
-                objectName: "operationStatus"
-                Layout.fillWidth: true
-                Layout.bottomMargin: 18
-                text: window.backend.message
-                wrapMode: Text.WordWrap
-                color: window.mutedColor
-            }
         }
     }
 
@@ -717,16 +735,14 @@ ApplicationWindow {
             width: Math.min(window.width - 96, 432)
             spacing: 10
 
-            Label { text: "即将写入以下固件："; color: window.textColor }
+            Label { text: "即将写入以下固件：" }
             Label {
                 text: window.backend.firmwareFileInfo
-                color: window.mutedColor
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
             Label {
                 text: "请确认鼠标已通过 USB 数据线连接。升级过程中不要断开 USB 或退出应用。升级前会自动把原 Flash 备份到用户主目录。"
-                color: window.mutedColor
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
@@ -735,20 +751,12 @@ ApplicationWindow {
         onAccepted: window.backend.upgrade_firmware()
     }
 
-    component Panel: Rectangle {
+    component Panel: Frame {
         default property alias items: body.data
         Layout.fillWidth: true
-        implicitHeight: body.implicitHeight + 28
-        radius: 14
-        color: window.surface
-        border.color: window.borderColor
-
-        ColumnLayout {
+        contentItem: ColumnLayout {
             id: body
-            width: parent.width - 32
-            x: 16
-            y: 14
-            spacing: 4
+            spacing: 10
         }
     }
 
@@ -758,11 +766,9 @@ ApplicationWindow {
         Layout.fillWidth: true
         spacing: 5
 
-        Label { text: parent.title; color: window.mutedColor }
+        Label { text: parent.title }
         Label {
             text: parent.value
-            color: window.textColor
-            font.pixelSize: 15
             font.weight: Font.DemiBold
             wrapMode: Text.WordWrap
             Layout.fillWidth: true

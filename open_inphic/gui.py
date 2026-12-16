@@ -9,6 +9,7 @@ import sys
 
 try:
     from PyQt6.QtCore import QObject, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
+    from PyQt6.QtGui import QIcon
     from PyQt6.QtQml import QQmlApplicationEngine
     from PyQt6.QtQuick import QQuickWindow
     from PyQt6.QtWidgets import QApplication, QFileDialog, QSystemTrayIcon
@@ -24,6 +25,7 @@ from .hid import (
     DeviceBusy,
     DeviceError,
     DeviceState,
+    EMPTY_DPI,
     LED_EFFECTS,
     LED_STEPS,
     LIFT_LABELS,
@@ -42,7 +44,23 @@ from .hid import (
 from .tray import Tray
 
 
+def autostart_command() -> str:
+    source = Path(__file__).resolve().parents[1] / "inphic_gui.py"
+    if source.is_file():
+        args = [sys.executable, str(source)]
+    else:
+        args = [str(Path(sys.argv[0]).absolute())]
+
+    def quote(arg):
+        for char in '\\"$`':
+            arg = arg.replace(char, '\\' + char)
+        return '"' + arg.replace('\\', '\\\\').replace('%', '%%') + '"'
+
+    return " ".join(map(quote, args))
+
+
 class Controller(QObject):
+    autostartChanged = pyqtSignal()
     deviceChanged = pyqtSignal()
     editorChanged = pyqtSignal()
     busyChanged = pyqtSignal()
@@ -59,6 +77,8 @@ class Controller(QObject):
 
     def __init__(self, node: Path | None, connection: str = "auto"):
         super().__init__()
+        config = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+        self._autostart = Path(config) / "autostart" / "open-inphic.desktop"
         self.node = node
         self.connection = connection
         self.executor = ThreadPoolExecutor(max_workers=1)
@@ -136,6 +156,7 @@ class Controller(QObject):
     def _describe(state: DeviceState | None):
         settings = state.settings if state else None
         slots = state.slots if state else {}
+        table = state.dpi_table if state else None
         slot_numbers = list(slots)
         current_slot = settings.levels[settings.mode] + 1 if settings else 0
         led = settings.led if settings else Led(1, 0, 0, 0, 0)
@@ -173,6 +194,7 @@ class Controller(QObject):
             "mode": str(settings.mode + 1) if settings else "—",
             "modeIndex": settings.mode if settings else -1,
             "modeLabels": [f"配置模式 {index + 1}" for index in range(4)],
+            "supportedDpi": sorted({dpi for code, dpi in (table or {}).items() if code != EMPTY_DPI}),
             "slotNumbers": slot_numbers,
             "slotValues": list(slots.values()),
             "slotLabels": [f"第 {slot} 档 · {dpi} DPI" for slot, dpi in slots.items()],
@@ -293,6 +315,31 @@ class Controller(QObject):
         self._message = "系统托盘暂不可用，窗口保持打开。"
         self.messageChanged.emit()
         return False
+
+    @pyqtProperty(bool, notify=autostartChanged)
+    def autostart(self):
+        try:
+            lines = self._autostart.read_bytes().splitlines()
+        except OSError:
+            return False
+        return b"Hidden=true" not in lines and b"X-GNOME-Autostart-enabled=false" not in lines
+
+    @pyqtSlot(bool)
+    def setAutostart(self, enabled):
+        try:
+            if enabled:
+                self._autostart.parent.mkdir(parents=True, exist_ok=True)
+                self._autostart.write_text(
+                    "[Desktop Entry]\nType=Application\nName=Open INPHIC\n"
+                    f"Icon=open-inphic\nExec={autostart_command()} --autostart\n",
+                    encoding="utf-8",
+                )
+            else:
+                self._autostart.unlink(missing_ok=True)
+        except OSError as error:
+            self._message = f"无法修改开机自启动：{error}"
+            self.messageChanged.emit()
+        self.autostartChanged.emit()
 
     @pyqtSlot()
     def refresh(self):
@@ -565,19 +612,21 @@ class Controller(QObject):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="INPHIC X9 PRO 图形配置界面")
+    parser.add_argument("--autostart", action="store_true", help="登录时等待系统托盘就绪")
     add_connection_arguments(parser)
     args = parser.parse_args()
-    os.environ["QT_QUICK_CONTROLS_STYLE"] = "Material"
     app = QApplication([sys.argv[0]])
     app.setApplicationName("Open INPHIC")
+    app.setDesktopFileName("open-inphic")
+    app.setWindowIcon(QIcon(str(Path(__file__).parent / "ui" / "open-inphic.png")))
     app.setQuitOnLastWindowClosed(False)
-    if not QSystemTrayIcon.isSystemTrayAvailable():
+    if not args.autostart and not QSystemTrayIcon.isSystemTrayAvailable():
         print("未找到系统托盘。请启用桌面的通知区域后再启动。", file=sys.stderr)
         return 1
 
     controller = Controller(args.device, args.connection)
     engine = QQmlApplicationEngine()
-    engine.setInitialProperties({"backend": controller})
+    engine.setInitialProperties({"backend": controller, "visible": False})
     engine.load(QUrl.fromLocalFile(str(Path(__file__).resolve().parent / "ui" / "Main.qml")))
     try:
         windows = engine.rootObjects()

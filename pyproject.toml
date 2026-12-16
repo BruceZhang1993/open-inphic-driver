@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "open-inphic"
-version = "0.5.1"
+version = "0.5.2"
 description = "Unofficial Linux settings and firmware upgrade tool for INPHIC mice"
 readme = "README.md"
 license = "MIT"
@@ -45,9 +45,10 @@ open-inphic-gui = "open_inphic.gui:main"
 packages = ["open_inphic"]
 
 [tool.setuptools.package-data]
-open_inphic = ["ui/*.qml"]
+open_inphic = ["ui/*.qml", "ui/*.png"]
 
 [tool.setuptools.data-files]
+"share/icons/hicolor/256x256/apps" = ["open_inphic/ui/open-inphic.png"]
 "share/open-inphic/udev" = ["udev/70-inphic-x9-pro.rules"]
 
 [tool.pytest.ini_options]

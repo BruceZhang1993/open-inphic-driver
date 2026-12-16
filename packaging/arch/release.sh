@@ -12,7 +12,6 @@ sed -i -e "s/^pkgver=.*/pkgver=$VERSION/" -e 's/^pkgrel=.*/pkgrel=1/' \
     -e "s|^source=.*|source=(\"$archive::$url\"|" \
     -e '/^sha256sums=/,/^.*)$/d' PKGBUILD
 makepkg -g >> PKGBUILD
-export PYTHONNOUSERSITE=1
 makepkg --printsrcinfo > .SRCINFO
 makepkg --clean
 tar czf "open-inphic-driver-$VERSION-aur.tar.gz" PKGBUILD .SRCINFO open-inphic.desktop
