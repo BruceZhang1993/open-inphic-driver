@@ -3,6 +3,7 @@
 import argparse
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
+import os
 from pathlib import Path
 import sys
 
@@ -10,7 +11,6 @@ try:
     from PyQt6.QtCore import QObject, QUrl, pyqtProperty, pyqtSignal, pyqtSlot
     from PyQt6.QtQml import QQmlApplicationEngine
     from PyQt6.QtQuick import QQuickWindow
-    from PyQt6.QtQuickControls2 import QQuickStyle
     from PyQt6.QtWidgets import QApplication, QFileDialog, QSystemTrayIcon
 except ImportError as error:
     raise SystemExit(f"启动图形界面需要 PyQt6 和 Qt Quick：{error}") from error
@@ -567,13 +567,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="INPHIC X9 PRO 图形配置界面")
     add_connection_arguments(parser)
     args = parser.parse_args()
+    os.environ["QT_QUICK_CONTROLS_STYLE"] = "Material"
     app = QApplication([sys.argv[0]])
     app.setApplicationName("Open INPHIC")
     app.setQuitOnLastWindowClosed(False)
     if not QSystemTrayIcon.isSystemTrayAvailable():
         print("未找到系统托盘。请启用桌面的通知区域后再启动。", file=sys.stderr)
         return 1
-    QQuickStyle.setStyle("Material")
 
     controller = Controller(args.device, args.connection)
     engine = QQmlApplicationEngine()

@@ -1,0 +1,44 @@
+# Maintainer: Bruce Zhang <BruceZhang1993@users.noreply.github.com>
+pkgname=open-inphic-driver
+pkgver=0.5.0
+pkgrel=1
+pkgdesc='Unofficial settings and firmware upgrade tool for INPHIC mice'
+arch=('any')
+url='https://github.com/BruceZhang1993/open-inphic-driver'
+license=('MIT')
+depends=('python' 'python-pyqt6' 'qt6-declarative' 'systemd')
+makedepends=('python-build' 'python-installer' 'python-setuptools')
+checkdepends=('python-pytest')
+optdepends=('bluez: Bluetooth battery status'
+            'innoextract: extract firmware from the vendor installer')
+_commit=834ee5f55630b14307abec76ed13e5c76ec805b0
+source=("$pkgname-$pkgver.tar.gz::$url/archive/$_commit.tar.gz"
+        'open-inphic.desktop')
+sha256sums=('d83309bda2f90ac399a7bf75b2ba8bef33479d5d5bdc87fe0b0b6ac2a61cb2c1'
+            '022438a9257bfd2c70e4f9b1bf0d8212d0408d1dc4c3028ce9e67dd45d0db2bd')
+
+prepare() {
+  cd "$pkgname-$_commit"
+  sed -i "s/^version = .*/version = \"$pkgver\"/" pyproject.toml
+}
+
+build() {
+  cd "$pkgname-$_commit"
+  python -m build --wheel --no-isolation
+}
+
+check() {
+  cd "$pkgname-$_commit"
+  QT_QPA_PLATFORM=offscreen python -m pytest -q
+}
+
+package() {
+  cd "$pkgname-$_commit"
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -d "$pkgdir/usr/lib/udev/rules.d"
+  mv "$pkgdir/usr/share/open-inphic/udev/70-inphic-x9-pro.rules" \
+    "$pkgdir/usr/lib/udev/rules.d/"
+  rmdir "$pkgdir/usr/share/open-inphic/udev" "$pkgdir/usr/share/open-inphic"
+  install -Dm644 "$srcdir/open-inphic.desktop" "$pkgdir/usr/share/applications/open-inphic.desktop"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

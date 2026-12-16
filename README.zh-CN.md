@@ -67,6 +67,11 @@ Usage Page `0xff0f`，Usage `0x01`），同时支持 USB 直连鼠标（`32c2:00
 
 ## 安装
 
+[GitHub Releases](https://github.com/BruceZhang1993/open-inphic-driver/releases)
+提供 Debian/Ubuntu 的 DEB、Fedora 的 RPM、Arch Linux 的 pkg.tar.zst 和通用 Python wheel。
+原生包包含桌面入口和 udev 规则。其他发行版可用 `python -m pip install './open_inphic-X.Y.Z-py3-none-any.whl[gui]'` 安装下载的文件，替换实际版本号并按下文配置 udev。
+参见[发版和 AUR 源码打包说明](packaging/README.md)。
+
 ### 从源码安装
 
 ```bash

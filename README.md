@@ -80,6 +80,12 @@ and settings, but have not been verified.
 
 ## Installation
 
+[GitHub Releases](https://github.com/BruceZhang1993/open-inphic-driver/releases)
+include DEB packages for Debian/Ubuntu, RPMs for Fedora, Arch Linux packages
+and a universal wheel. Native packages include the desktop entry and udev rule.
+For other distributions, run `python -m pip install './open_inphic-X.Y.Z-py3-none-any.whl[gui]'`
+with the downloaded version and follow the udev instructions below.
+
 ### From source
 
 ```bash

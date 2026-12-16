@@ -1,0 +1,133 @@
+name: Linux release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency: release-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - id: tag
+        name: Validate stable version
+        run: |
+          number='(0|[1-9][0-9]*)'
+          [[ "$GITHUB_REF_NAME" =~ ^v$number\.$number\.$number$ ]] || exit 1
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Build universal wheel
+        run: |
+          sed -i "s/^version = .*/version = \"$VERSION\"/" pyproject.toml
+          python -m pip wheel --no-deps . -w dist
+          test -f "dist/open_inphic-$VERSION-py3-none-any.whl"
+      - name: Build Debian and Fedora packages
+        run: |
+          curl -fsSL --retry 3 https://github.com/goreleaser/nfpm/releases/download/v2.41.3/nfpm_2.41.3_Linux_x86_64.tar.gz -o nfpm.tar.gz
+          echo '22aa6d3bc2ec239d62d3d190bcb036a47f2b24e0c3c6edfccebb6a55fbb2078e  nfpm.tar.gz' | sha256sum -c -
+          tar xf nfpm.tar.gz nfpm
+          PATH="$PWD:$PATH" bash packaging/build-linux.sh
+      - name: Build and test GitHub tag sources with makepkg
+        run: |
+          docker run --rm -e VERSION -v "$PWD/packaging/arch:/recipe:ro" -v "$PWD/dist:/out" archlinux:base bash -euc '
+            pacman -Syu --noconfirm --needed base-devel python-build python-installer python-setuptools python-pytest python-pyqt6 qt6-declarative systemd
+            useradd -m builder
+            cd /home/builder
+            runuser -u builder -- bash /recipe/release.sh
+            cp *.pkg.tar.zst *-aur.tar.gz /out/
+          '
+          cd dist
+          sha256sum ./*.deb ./*.rpm ./*.whl ./*.pkg.tar.zst ./*-aur.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/
+
+  install:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: ['debian:13', 'ubuntu:24.04', 'fedora:44']
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist
+      - name: Check package dependencies and both entry points
+        run: |
+          docker run --rm -v "$PWD/dist:/packages:ro" "${{ matrix.image }}" bash -euc '
+            if command -v apt-get >/dev/null; then
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y --no-install-recommends /packages/*.deb
+            else
+              dnf install -y /packages/*.rpm
+            fi
+            open-inphic --help
+            open-inphic-gui --help
+            test -s /usr/lib/open-inphic/open_inphic/ui/Main.qml
+          '
+
+  publish:
+    needs: install
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/*
+
+  aur:
+    if: vars.AUR_PUBLISH == 'true'
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    concurrency: open-inphic-aur
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist
+      - name: Push source recipe to AUR
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_KNOWN_HOSTS: ${{ vars.AUR_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          printf '%s\n' "${AUR_SSH_PRIVATE_KEY:?}" > "$RUNNER_TEMP/key"
+          printf '%s\n' "${AUR_KNOWN_HOSTS:?}" > "$RUNNER_TEMP/hosts"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/hosts"
+          git clone ssh://aur@aur.archlinux.org/open-inphic-driver.git aur
+          cd aur
+          if [[ -f .SRCINFO ]]; then
+            current=$(awk '$1 == "pkgver" {print $3; exit}' .SRCINFO)
+            [[ "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            if [[ $(printf '%s\n' "$current" "$VERSION" | sort -V | tail -1) == "$current" ]]; then
+              echo "AUR already at $current, skipping $VERSION"
+              exit 0
+            fi
+          fi
+          tar xzf "../dist/open-inphic-driver-$VERSION-aur.tar.gz" PKGBUILD .SRCINFO open-inphic.desktop
+          git add PKGBUILD .SRCINFO open-inphic.desktop
+          git -c user.name='Bruce Zhang' -c user.email='BruceZhang1993@users.noreply.github.com' commit -m "chore: 更新至 $VERSION"
+          git push origin HEAD:master

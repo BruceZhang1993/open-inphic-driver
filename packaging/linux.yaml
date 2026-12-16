@@ -1,0 +1,48 @@
+name: open-inphic-driver
+version: ${VERSION}
+arch: all
+maintainer: Bruce Zhang <BruceZhang1993@users.noreply.github.com>
+homepage: https://github.com/BruceZhang1993/open-inphic-driver
+description: Unofficial settings and firmware upgrade tool for INPHIC mice
+license: MIT
+overrides:
+  deb:
+    depends:
+      - python3 (>= 3.10)
+      - python3-pyqt6
+      - python3-pyqt6.qtqml
+      - python3-pyqt6.qtquick
+      - qml6-module-qtqml-workerscript
+      - qml6-module-qtquick
+      - qml6-module-qtquick-window
+      - qml6-module-qtquick-layouts
+      - qml6-module-qtquick-controls
+      - qml6-module-qtquick-templates
+      - udev
+  rpm:
+    depends:
+      - python3 >= 3.10
+      - python3-pyqt6
+      - qt6-qtdeclarative
+      - systemd-udev
+contents:
+  - src: open_inphic/*.py
+    dst: /usr/lib/open-inphic/open_inphic/
+  - src: open_inphic/ui/*.qml
+    dst: /usr/lib/open-inphic/open_inphic/ui/
+  - src: build/launchers/*
+    dst: /usr/lib/open-inphic/
+  - src: /usr/lib/open-inphic/open-inphic
+    dst: /usr/bin/open-inphic
+    type: symlink
+  - src: /usr/lib/open-inphic/open-inphic-gui
+    dst: /usr/bin/open-inphic-gui
+    type: symlink
+  - src: packaging/arch/open-inphic.desktop
+    dst: /usr/share/applications/open-inphic.desktop
+  - src: udev/70-inphic-x9-pro.rules
+    dst: /usr/lib/udev/rules.d/70-inphic-x9-pro.rules
+  - src: LICENSE
+    dst: /usr/share/licenses/open-inphic-driver/LICENSE
+  - src: NOTICE.md
+    dst: /usr/share/licenses/open-inphic-driver/NOTICE.md

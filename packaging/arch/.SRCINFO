@@ -1,0 +1,23 @@
+pkgbase = open-inphic-driver
+	pkgdesc = Unofficial settings and firmware upgrade tool for INPHIC mice
+	pkgver = 0.5.0
+	pkgrel = 1
+	url = https://github.com/BruceZhang1993/open-inphic-driver
+	arch = any
+	license = MIT
+	checkdepends = python-pytest
+	makedepends = python-build
+	makedepends = python-installer
+	makedepends = python-setuptools
+	depends = python
+	depends = python-pyqt6
+	depends = qt6-declarative
+	depends = systemd
+	optdepends = bluez: Bluetooth battery status
+	optdepends = innoextract: extract firmware from the vendor installer
+	source = open-inphic-driver-0.5.0.tar.gz::https://github.com/BruceZhang1993/open-inphic-driver/archive/834ee5f55630b14307abec76ed13e5c76ec805b0.tar.gz
+	source = open-inphic.desktop
+	sha256sums = d83309bda2f90ac399a7bf75b2ba8bef33479d5d5bdc87fe0b0b6ac2a61cb2c1
+	sha256sums = 022438a9257bfd2c70e4f9b1bf0d8212d0408d1dc4c3028ce9e67dd45d0db2bd
+
+pkgname = open-inphic-driver
