@@ -8,6 +8,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+from PyQt6 import sip
 from PyQt6.QtCore import Q_ARG, QMetaObject, QObject, QPoint, QPointF, Qt, QUrl
 from PyQt6.QtQml import QQmlApplicationEngine
 from PyQt6.QtTest import QTest
@@ -51,6 +52,7 @@ class UiTest(unittest.TestCase):
         self.controller = Controller(None)
         self.addCleanup(self.controller.executor.shutdown)
         self.engine = QQmlApplicationEngine()
+        self.addCleanup(sip.delete, self.engine)
         self.warnings = []
         self.engine.warnings.connect(lambda warnings: self.warnings.extend(
             str(warning.toString()) for warning in warnings))
@@ -59,6 +61,30 @@ class UiTest(unittest.TestCase):
         self.engine.load(QUrl.fromLocalFile(str(qml)))
         self.window, = self.engine.rootObjects()
         self.settle()
+
+    def test_button_mapping(self):
+        from test_buttons import FlashMouse
+        self.mouse = FlashMouse(0)
+        self.select("settingsTabs", 5)
+        self.click("readButtons")
+        self.select("buttonAction", 1)
+        self.click("assignButton")
+        self.assertFalse(self.item("applyButtons").property("enabled"))
+        self.click("defaultButtons")
+        self.item("buttonEditor").setProperty("selected", 3)
+        self.select("buttonCategory", 1)
+        self.select("buttonAction", 2)
+        self.click("assignButton")
+        self.item("buttonEditor").setProperty("selected", 4)
+        self.select("buttonCategory", 0)
+        self.select("buttonAction", 10)
+        self.click("assignButton")
+        with tempfile.TemporaryDirectory() as config:
+            self.controller._profiles = Path(config) / "profiles"
+            self.click("applyButtons")
+        self.assertEqual(self.controller.mapping[3:5], [0x2006, 0x50E9])
+        self.assertFalse(self.item("applyButtons").property("enabled"))
+        self.assertEqual(self.warnings, [])
 
     def test_autostart(self):
         with tempfile.TemporaryDirectory() as config:
@@ -99,8 +125,7 @@ class UiTest(unittest.TestCase):
         engine.load(QUrl.fromLocalFile(str(qml)))
         self.assertFalse(self.warnings, self.warnings)
         window, = engine.rootObjects()
-        self.addCleanup(window.setVisible, False)
-        self.addCleanup(engine.deleteLater)
+        self.addCleanup(sip.delete, engine)
         deadline = time.monotonic() + 3.0
         while self.controller.busy and time.monotonic() < deadline:
             self.app.processEvents()
@@ -191,13 +216,14 @@ class UiTest(unittest.TestCase):
     def test_no_horizontal_overflow_at_minimum_width(self):
         names = (
             BUTTONS + FIRMWARE_BUTTONS + COMBOS + FIELDS + SWITCHES + PROGRESS
-            + CHECKS + ["scroll", "ledDirection", "disableSlot", "profilesBox", "applyProfile"]
+            + CHECKS + ["scroll", "ledDirection", "disableSlot", "profilesBox", "applyProfile",
+                        "readButtons", "buttonAction", "assignButton", "applyButtons"]
         )
         for width in (640, 520, 448):
             window = self.open_window(width)
             self.assertEqual(window.width(), width)
             tabs = window.findChild(QObject, "settingsTabs")
-            for page in range(5):
+            for page in range(6):
                 tabs.setProperty("currentIndex", page)
                 if page == 1:
                     window.findChild(QObject, "ledEffect").setProperty("currentIndex", 2)

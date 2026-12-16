@@ -190,11 +190,13 @@ Windows' `SetKeyDefine` writes the encoded keys and macros starting at mouse Fla
 | Command | Request prefix or fields | Windows verification |
 | --- | --- | --- |
 | `0x52` Flash read | `0e 52 addr_lo addr_hi len` | Echoes the first 5 bytes; `b[5:]` is the data, and the caller takes `len` bytes |
-| `0x51` Write FIFO | `0e 51 addr_lo addr_hi data...` | Compares the first `4+len(data)` bytes |
+| `0x51` Write FIFO | `0e 51 fifo_offset len data...` | Compares the first `4+len(data)` bytes |
 | `0x50` Commit Flash write | `0e 50 addr_lo addr_hi len a5 checksum_lo checksum_hi` | Echoes the first 5 bytes; `b[5]==1` means success |
 | `0x53` Erase bank | `0e 53 bank (bank XOR ff) 55 aa` | Echoes the first 3 bytes; `b[4]==1` means success |
 
-The commit checksum is `(0xfa21 + sum(little-endian 16-bit words in the data block)) & 0xffff`. The high-level write flow compares the existing data and performs an erase when overwriting a bank whose contents have changed. Writes to keys and macros will only be enabled after a read-only backup has been taken from real hardware and the layout and recovery strategy have been verified. Windows additionally has mouse reset `0x5f` and receiver-to-Boot `0x1e`; see section 8 for the BootV1 upgrade flow.
+The commit checksum is `(0xfa21 + sum(little-endian 16-bit words in the data block)) & 0xffff`. The high-level write flow compares the existing data and performs an erase when overwriting a bank whose contents have changed. The v2.2.11 USB driver uses commands 0x10–0x13 in place of receiver commands 0x50–0x53. Both FIFO commands use a one-byte offset and a one-byte length. A 256-byte commit uses length zero. The GUI backs up and verifies only the first bank of the active layer. Hardware validation is pending.
+
+Windows additionally has mouse reset `0x5f` and receiver-to-Boot `0x1e`; see section 8 for the BootV1 upgrade flow.
 
 ## 6. Confirmation steps on real hardware
 

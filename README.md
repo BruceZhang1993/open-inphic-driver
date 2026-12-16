@@ -368,10 +368,16 @@ sleep after the second.
 
 ## Not implemented
 
-Button remapping, macro editing and per-slot DPI colours live in the mouse
-flash (`0x52`/`0x51`/`0x50`/`0x53` transfers and the configuration
-region encoding). They are deliberately not written until a read-only backup
-tool and a verified restore path exist. The X9 PRO exposes standard HID
+The experimental **按键** tab edits eight X9 PRO buttons in the active mode over
+USB or 2.4 GHz. Read the table, select a button, assign an action and apply.
+Defaults are staged until applied. Keep at least one left click. The app backs
+up the affected 256-byte bank under `$XDG_CONFIG_HOME/open-inphic/button-backups`
+(default `~/.config/open-inphic/button-backups`) and verifies the entire bank
+after writing. Hardware validation is pending. Do not disconnect during a write.
+There is no automatic recovery after interrupted erase. Macro and DPI colour
+editing are unavailable.
+
+The X9 PRO exposes standard HID
 reports over Bluetooth. Use 2.4G or wired USB to read the
 firmware version and change settings. Firmware upgrades require a wired
 mouse, and receiver firmware is read-only.

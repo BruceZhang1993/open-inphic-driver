@@ -187,11 +187,15 @@ Windows 的 `SetKeyDefine` 从鼠标 Flash 地址 `0x0000` 写入编码后的按
 | 命令 | 请求前缀或字段 | Windows 验证 |
 | --- | --- | --- |
 | `0x52` Flash 读 | `0e 52 addr_lo addr_hi len` | 回显前 5 字节，`b[5:]` 是数据，调用方按 `len` 取值 |
-| `0x51` 写 FIFO | `0e 51 addr_lo addr_hi data...` | 比较前 `4+len(data)` 字节 |
+| `0x51` 写 FIFO | `0e 51 fifo_offset len data...` | 比较前 `4+len(data)` 字节 |
 | `0x50` 提交 Flash 写入 | `0e 50 addr_lo addr_hi len a5 checksum_lo checksum_hi` | 回显前 5 字节，`b[5]==1` 表示成功 |
 | `0x53` 擦除 bank | `0e 53 bank (bank XOR ff) 55 aa` | 回显前 3 字节，`b[4]==1` 表示成功 |
 
-提交校验和为 `(0xfa21 + sum(数据块中的小端 16 位字)) & 0xffff`。高层写流程会比较已有数据，并在覆写有变化的 bank 时执行擦除。按键和宏在取得实机只读备份、验证布局和恢复策略之后再开放写入。Windows 另有鼠标重置 `0x5f` 和接收器转 Boot `0x1e`；BootV1 升级流程见第 8 节。
+提交校验和为 `(0xfa21 + sum(数据块中的小端 16 位字)) & 0xffff`。高层写流程会比较已有数据，并在覆写有变化的 bank 时执行擦除。根据 V2.2.11 的 DongleDriver 和 MouseDriver，USB 直连将上述接收器命令 0x50–0x53 对应换为 0x10–0x13。两种 FIFO 写命令的偏移和长度各占一字节，提交整个 256 字节区块时长度为 0。界面只备份、写入并回读当前层首个 bank，尚待实机验证。
+
+同版本界面资源中，键盘单键为 `0x2000 | HID usage`，组合键为 `0x3000 | (修饰位 << 8) | HID usage`，Ctrl、Shift、Alt、Win 分别为 1、2、4、8。复制和粘贴为 `0x3106`、`0x3119`。禁用为 `0xffff`，DPI 升降为 `0x4801`、`0x4800`。
+
+Windows 另有鼠标重置 `0x5f` 和接收器转 Boot `0x1e`；BootV1 升级流程见第 8 节。
 
 ## 6. 实机确认步骤
 

@@ -16,6 +16,7 @@ try:
 except ImportError as error:
     raise SystemExit(f"启动图形界面需要 PyQt6 和 Qt Quick：{error}") from error
 
+from . import buttons
 from . import firmware as firmware_module
 from .hid import (
     ADVANCE_FLAGS,
@@ -62,6 +63,7 @@ def autostart_command() -> str:
 
 
 class Controller(QObject):
+    mappingChanged = pyqtSignal()
     profilesChanged = pyqtSignal()
     profileSelected = pyqtSignal(str)
     autostartChanged = pyqtSignal()
@@ -91,6 +93,7 @@ class Controller(QObject):
         self.upgradeProgressSignal.connect(self._set_upgrade_progress)
         self.upgradeDone.connect(self._upgrade_finished)
         self.fetchDone.connect(self._fetch_finished)
+        self._mapping = None
         self._state = None
         self._device = self._describe(None)
         self._busy = False
@@ -179,6 +182,7 @@ class Controller(QObject):
             if state.charging is not None:
                 battery += " · 充电中" if state.charging else " · 未充电"
         return {
+            "supportsButtons": bool(settings and state.mouse_fwid == buttons.FWID),
             "connected": state is not None,
             "online": bool(state and state.online),
             "configurable": settings is not None,
@@ -285,8 +289,14 @@ class Controller(QObject):
 
     @pyqtSlot(object, bool)
     def _finished(self, future: Future, background: bool):
+        mapping = None
         try:
-            state, message = future.result()
+            result = future.result()
+            if len(result) == 3:
+                state, bank, message = result
+                mapping = (state, bank)
+            else:
+                state, message = result
         except DeviceBusy as error:
             state, message = self._state, str(error)
         except (DeviceError, OSError) as error:
@@ -300,6 +310,11 @@ class Controller(QObject):
             or bool(state and self._state and (state.connection, state.node) !=
                     (self._state.connection, self._state.node))
         )
+        if mapping or connection_changed or (self._mapping and (
+                not state or not state.settings or state.mouse_fwid != buttons.FWID
+                or state.settings.mode != self._mapping[0].settings.mode)):
+            self._mapping = mapping
+            self.mappingChanged.emit()
         self._state = state
         description = self._describe(state)
         device_changed = description != self._device
@@ -313,6 +328,31 @@ class Controller(QObject):
         if not background or connection_changed:
             self.editorChanged.emit()
         self.busyChanged.emit()
+
+    @pyqtProperty("QVariantMap", constant=True)
+    def buttonOptions(self):
+        return {"actions": list(buttons.ACTIONS.values()), "codes": list(buttons.ACTIONS),
+                "keys": list(buttons.KEYS.values()), "usages": list(buttons.KEYS),
+                "defaults": list(buttons.DEFAULTS), "modifiers": list(buttons.MODIFIERS)}
+
+    @pyqtProperty("QVariantList", notify=mappingChanged)
+    def mapping(self):
+        return buttons.codes(self._mapping[1]) if self._mapping else []
+
+    @pyqtSlot(int, result=str)
+    def buttonLabel(self, code):
+        return buttons.label(code)
+
+    @pyqtSlot()
+    def readButtons(self):
+        self._start(lambda mouse: (*buttons.snapshot(mouse), "已读取当前模式的按键。"))
+
+    @pyqtSlot("QVariantList")
+    def applyButtons(self, values):
+        previous = self._mapping
+        if previous:
+            directory = self._profiles.parent / "button-backups"
+            self._start(lambda mouse: buttons.apply(mouse, previous, values, directory))
 
     @property
     def state(self) -> DeviceState | None:

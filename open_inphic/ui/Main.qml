@@ -88,6 +88,7 @@ ApplicationWindow {
         TabButton { text: "高级功能" }
         TabButton { text: "固件升级" }
         TabButton { text: "配置文件" }
+        TabButton { text: "按键" }
     }
 
     footer: Label {
@@ -175,6 +176,14 @@ ApplicationWindow {
                         value: window.backend.device.receiverSummary
                         visible: value !== "—"
                     }
+                }
+            }
+
+            Panel {
+                visible: tabs.currentIndex === 5
+                ButtonEditor {
+                    Layout.fillWidth: true
+                    backend: window.backend
                 }
             }
 
