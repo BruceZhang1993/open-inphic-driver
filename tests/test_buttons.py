@@ -102,6 +102,20 @@ class ButtonsTest(unittest.TestCase):
             self.apply()
         self.assertEqual(self.mouse.calls, [0x53])
 
+    def test_factory_header_with_unset_mode(self):
+        header = bytes.fromhex("81418241844188419041ffffffff02480142ff42" + "ff" * 11 + "cf")
+        self.mouse.bank = header + self.mouse.bank[32:]
+        self.previous = buttons.snapshot(self.mouse)
+        self.assertEqual(buttons.codes(self.previous[1]), list(buttons.DEFAULTS))
+        _, result, _ = self.apply()
+        self.assertEqual(result[30], 0xFF)
+        self.assertEqual(buttons.codes(result), self.values)
+
+    def test_reject_other_layer_even_with_valid_checksum(self):
+        self.mouse.bank = FlashMouse(1).bank
+        with self.assertRaisesRegex(DeviceError, "模式"):
+            buttons.snapshot(self.mouse)
+
     def test_invalid_header(self):
         self.mouse.bank = bytes(256)
         with self.assertRaisesRegex(DeviceError, "校验"):

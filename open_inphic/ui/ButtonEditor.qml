@@ -31,7 +31,8 @@ ColumnLayout {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: editor.backend.device.supportsButtons
-                ? "当前模式 " + editor.backend.device.mode + " · 点击按键修改映射"
+                ? "当前模式 " + editor.backend.device.mode
+                  + (editor.draft.length ? " · 点击按键修改映射" : " · 请先读取按键")
                 : "请通过 USB 或 2.4G 连接 X9 PRO"
         }
         Button {
@@ -106,6 +107,13 @@ ColumnLayout {
                     border.color: colors.highlight
                 }
                 text: modelData + "\n" + (editor.draft.length ? editor.backend.buttonLabel(editor.draft[index]) : "—")
+                contentItem: Text {
+                    text: parent.text
+                    color: colors.text
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                }
                 onClicked: editor.selected = index
                 ToolTip.visible: hovered
                 ToolTip.text: text

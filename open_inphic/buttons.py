@@ -71,7 +71,7 @@ def read_bank(mouse, mode):
         size = min(27, 256 - offset)
         payload = struct.pack("<HB", mode * 1024 + offset, size)
         data.extend(exchange(mouse, 0x52, payload, 3)[5:5 + size])
-    if len(data) != 256 or data[30] != mode or reduce(xor, data[:32]) != 0x5A:
+    if len(data) != 256 or data[30] not in (mode, 0xFF) or reduce(xor, data[:32]) != 0x5A:
         raise DeviceError("按键表模式或校验值异常，已停止。")
     return bytes(data)
 
