@@ -83,7 +83,10 @@ class UiTest(unittest.TestCase):
             self.controller._profiles = Path(config) / "profiles"
             self.click("applyButtons")
         self.assertEqual(self.controller.mapping[3:5], [0x2006, 0x50E9])
-        self.assertFalse(self.item("applyButtons").property("enabled"))
+        self.assertEqual(self.item("applyButtons").property("text"), "重新载入配置")
+        self.mouse.calls.clear()
+        self.click("applyButtons")
+        self.assertEqual(self.mouse.calls, [0x60])
         self.assertEqual(self.warnings, [])
 
     def test_autostart(self):

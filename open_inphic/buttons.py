@@ -86,6 +86,16 @@ def snapshot(mouse):
     return state, read_bank(mouse, mode)
 
 
+def reload_config(mouse, backup=None):
+    # SetKeyDefine reloads the active configuration separately from Flash commit.
+    saved = f"按键已写入且回读一致，原始备份 {backup}。" if backup else ""
+    try:
+        mouse._query(0x60, b"\x80\x00", attempts=1)
+    except (DeviceError, OSError) as error:
+        raise DeviceError(f"{saved}重新载入配置未确认（{error}），请重新读取后再载入。") from error
+    return f"{saved}设备已响应重新载入请求，请试按验证。"
+
+
 def apply(mouse, previous, values, directory: Path):
     state, bank = snapshot(mouse)
     old_state, original = previous
@@ -95,7 +105,7 @@ def apply(mouse, previous, values, directory: Path):
         raise DeviceError("设备、模式或按键表已变化，请重新读取。")
     target = updated(bank, values)
     if target == bank:
-        return state, bank, "按键映射无变化。"
+        return state, bank, reload_config(mouse)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     with NamedTemporaryFile(dir=directory, prefix=f"x9-mode{mode + 1}-", suffix=".bin",
                             delete=False) as backup:
@@ -119,4 +129,4 @@ def apply(mouse, previous, values, directory: Path):
             raise DeviceError("按键区回读不一致。")
     except (DeviceError, OSError) as error:
         raise DeviceError(f"写入未确认，原始备份 {backup.name}。{error}") from error
-    return state, verified, f"按键已回读确认。原始备份 {backup.name}"
+    return state, verified, reload_config(mouse, backup.name)

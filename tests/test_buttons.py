@@ -31,7 +31,9 @@ class FlashMouse(FakeMouse):
             return reply
         self.calls.append(command)
         assert attempts == 1
-        if command == 0x53:
+        if command == 0x60:
+            assert payload == b"\x80\x00"
+        elif command == 0x53:
             assert payload == bytes([start // 256, 255 - start // 256, 85, 170])
             self.bank = bytes([255]) * 256
             reply[4] = 1
@@ -65,6 +67,7 @@ class ButtonsTest(unittest.TestCase):
 
     def test_round_trip(self):
         _, bank, _ = self.apply()
+        self.assertEqual(self.mouse.calls[-2:], [0x50, 0x60])
         original = self.previous[1]
         self.assertEqual(next(self.directory.iterdir()).read_bytes(), original)
         self.assertEqual(buttons.codes(bank), self.values)
@@ -83,6 +86,9 @@ class ButtonsTest(unittest.TestCase):
             self.values[index] = old
         self.values = buttons.DEFAULTS
         self.apply()
+        self.assertEqual(self.mouse.calls, [0x60])
+        self.assertFalse(list(self.directory.iterdir()))
+        self.mouse.calls.clear()
         self.mouse.bank = self.mouse.bank[:-1] + b"X"
         with self.assertRaisesRegex(DeviceError, "变化"):
             self.apply()
@@ -142,3 +148,20 @@ class ButtonsTest(unittest.TestCase):
         with self.assertRaisesRegex(DeviceError, "原始备份.*回读不一致"):
             self.apply()
         self.assertEqual(self.mouse.calls.count(0x53), 1)
+        self.assertNotIn(0x60, self.mouse.calls)
+
+    def test_reload_timeout_does_not_repeat_write(self):
+        query = self.mouse._query
+
+        def timeout(command, payload, attempts):
+            result = query(command, payload, attempts)
+            if command == 0x60:
+                raise DeviceError("超时")
+            return result
+
+        self.mouse._query = timeout
+        with self.assertRaisesRegex(DeviceError, "回读一致.*重新载入.*超时"):
+            self.apply()
+        self.assertEqual(self.mouse.calls.count(0x53), 1)
+        self.assertEqual(self.mouse.calls.count(0x60), 1)
+        self.assertEqual(buttons.codes(self.mouse.bank), self.values)

@@ -175,9 +175,9 @@ ColumnLayout {
         Item { Layout.fillWidth: true }
         Button {
             objectName: "applyButtons"
-            text: "备份并应用"
+            text: editor.changed ? "备份并应用" : "重新载入配置"
             highlighted: true
-            enabled: editor.ready && editor.changed && editor.draft.includes(0x4181)
+            enabled: editor.ready && editor.draft.length === 8 && editor.draft.includes(0x4181)
             onClicked: editor.backend.applyButtons(editor.draft)
         }
     }
