@@ -29,6 +29,7 @@ from .hid import (
     LED_EFFECTS,
     LED_STEPS,
     LIFT_LABELS,
+    MODELS,
     RATE_COLORS,
     RATES,
     RECEIVERS,
@@ -41,6 +42,7 @@ from .hid import (
     firmware_version,
     open_mouse,
 )
+from . import profiles
 from .tray import Tray
 
 
@@ -60,6 +62,8 @@ def autostart_command() -> str:
 
 
 class Controller(QObject):
+    profilesChanged = pyqtSignal()
+    profileSelected = pyqtSignal(str)
     autostartChanged = pyqtSignal()
     deviceChanged = pyqtSignal()
     editorChanged = pyqtSignal()
@@ -78,6 +82,7 @@ class Controller(QObject):
     def __init__(self, node: Path | None, connection: str = "auto"):
         super().__init__()
         config = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+        self._profiles = Path(config) / "open-inphic" / "profiles"
         self._autostart = Path(config) / "autostart" / "open-inphic.desktop"
         self.node = node
         self.connection = connection
@@ -195,6 +200,12 @@ class Controller(QObject):
             "modeIndex": settings.mode if settings else -1,
             "modeLabels": [f"配置模式 {index + 1}" for index in range(4)],
             "supportedDpi": sorted({dpi for code, dpi in (table or {}).items() if code != EMPTY_DPI}),
+            "allSlots": [f"第 {i} 档 · " + (f"{slots[i]} DPI" if i in slots else "未启用")
+                         for i in range(1, len(state.dpi_codes) + 1)] if settings else [],
+            "levels": list(settings.levels) if settings else [],
+            "rates": list(settings.wireless_rates) if settings else [],
+            "usbRates": list(settings.usb_rates) if settings else [],
+            "ledDirection": led.direction,
             "slotNumbers": slot_numbers,
             "slotValues": list(slots.values()),
             "slotLabels": [f"第 {slot} 档 · {dpi} DPI" for slot, dpi in slots.items()],
@@ -259,7 +270,9 @@ class Controller(QObject):
                     return replace(previous, battery=power.battery, charging=power.charging), ""
                 return mouse.state(power), ""
             if operation is not None:
-                operation(mouse)
+                result = operation(mouse)
+                if result is not None:
+                    return result
             try:
                 state = mouse.state()
             except (DeviceError, OSError) as error:
@@ -345,23 +358,98 @@ class Controller(QObject):
     def refresh(self):
         self._start(None)
 
+    @pyqtProperty("QStringList", notify=profilesChanged)
+    def profileNames(self):
+        return sorted(path.stem for path in self._profiles.glob("*.json") if path.is_file())
+
+    @pyqtSlot(str, str, str, int)
+    def profile_action(self, action, selected, name, target):
+        if self._busy:
+            return
+        try:
+            if action in ("new", "rename", "copy", "import"):
+                dest = profiles.profile_path(self._profiles, name)
+                if dest.exists():
+                    raise ValueError("名称已存在，请换一个名称。")
+            if action == "import":
+                path, _ = QFileDialog.getOpenFileName(None, "导入配置", "", "JSON (*.json)")
+                if not path:
+                    return
+                profiles.save(dest, profiles.read(Path(path)))
+            elif action in ("new", "update"):
+                if action == "update":
+                    dest = profiles.profile_path(self._profiles, selected)
+
+                def capture(mouse):
+                    state = mouse.state()
+                    profiles.save(dest, profiles.snapshot(state))
+                    self.profilesChanged.emit()
+                    self.profileSelected.emit(dest.stem)
+                    return state, f"已保存配置「{dest.stem}」。"
+
+                self._start(capture)
+                return
+            else:
+                src = profiles.profile_path(self._profiles, selected)
+                if action == "delete":
+                    src.unlink()
+                elif action == "rename":
+                    src.rename(dest)
+                elif action == "copy":
+                    profiles.save(dest, profiles.read(src))
+                elif action == "export":
+                    path, _ = QFileDialog.getSaveFileName(None, "导出配置", src.name, "JSON (*.json)")
+                    if not path:
+                        return
+                    profiles.save(Path(path), profiles.read(src))
+                elif action == "apply":
+                    data = profiles.read(src)
+                    self._start(lambda mouse: profiles.apply(mouse, data, target))
+                    return
+                else:
+                    return
+            self.profilesChanged.emit()
+            if action in ("rename", "copy", "import"):
+                self.profileSelected.emit(name)
+            elif action == "export":
+                self.profileSelected.emit(selected)
+            self._message = {"rename": "配置已重命名。", "copy": "已复制配置。",
+                             "import": "已导入配置。", "delete": "已删除配置。",
+                             "export": "已导出配置。"}[action]
+        except (ValueError, OSError, DeviceError) as error:
+            self._message = str(error)
+        self.messageChanged.emit()
+
     @pyqtSlot(int)
-    def set_slot(self, slot: int):
-        self._start(lambda mouse: mouse.set_slot(slot))
+    def disable_slot(self, slot):
+        def disable(mouse):
+            state = mouse.state()
+            if not state.settings or slot - 1 in state.settings.levels or len(state.slots) <= 1:
+                raise ValueError("请先将使用该档位的配置模式切换到其他档位。")
+            mouse.disable_slot(slot)
+
+        self._start(disable)
+
+    @pyqtSlot(int)
+    @pyqtSlot(int, int)
+    def set_slot(self, slot: int, *mode: int):
+        self._start(lambda mouse: mouse.set_slot(slot, *mode))
 
     @pyqtSlot(int, int)
     def set_dpi(self, slot: int, dpi: int):
         self._start(lambda mouse: mouse.set_dpi(dpi, slot))
 
     @pyqtSlot(int)
-    def set_rate(self, index: int):
+    @pyqtSlot(int, int)
+    def set_rate(self, index: int, *mode: int):
         if 0 <= index < len(RATES):
-            self._start(lambda mouse: mouse.set_rate(RATES[index]))
+            self._start(lambda mouse: mouse.set_rate(RATES[index], *mode))
 
     @pyqtSlot(int)
-    def set_usb_rate(self, index: int):
+    @pyqtSlot(int, int)
+    def set_usb_rate(self, index: int, *mode: int):
         if 0 <= index < len(RATES):
-            self._start(lambda mouse: mouse.set_usb_rate(RATES[index]))
+            self._start(lambda mouse: mouse.set_usb_rate(RATES[index], *mode))
 
     @pyqtSlot(int)
     def set_mode(self, index: int):
@@ -375,7 +463,8 @@ class Controller(QObject):
             self._start(lambda mouse: mouse.set_led(mode=effects[index]))
 
     @pyqtSlot(int, int, int)
-    def apply_led(self, effect: int, brightness: int, speed: int):
+    @pyqtSlot(int, int, int, int)
+    def apply_led(self, effect: int, brightness: int, speed: int, direction=None):
         """一次提交灯效模式、亮度和速度，界面上的「应用」走这里。
 
         灯效模式必须和亮度、速度一起写：单独写亮度只更新 b[10]，选中的模式不会生效。
@@ -387,7 +476,7 @@ class Controller(QObject):
         ui_speed = max(0, min(3, speed))
         self._start(
             lambda mouse: mouse.set_led(
-                mode=effects[effect], brightness=brightness, speed=3 - ui_speed
+                mode=effects[effect], brightness=brightness, speed=3 - ui_speed, direction=direction
             )
         )
 
@@ -457,28 +546,62 @@ class Controller(QObject):
         if path:
             self._set_firmware_file(path)
 
+    @pyqtProperty("QStringList", constant=True)
+    def firmwareModels(self):
+        return ["自动识别鼠标"] + [f"{name} · 0x{fwid:08x}" for fwid, name in MODELS.items()]
+
+    @pyqtProperty("QStringList", constant=True)
+    def receiverModels(self):
+        return [f"{name} · 0x{fwid:08x}" for fwid, name in RECEIVERS.items()]
+
+    def _expected_fwid(self, index):
+        if index:
+            return list(MODELS)[index - 1]
+        if self._state is not None:
+            if self._state.mouse_fwid:
+                return self._state.mouse_fwid
+            if self._state.pairing:
+                return self._state.pairing.firmware_id or None
+        return None
+
     @pyqtSlot()
-    def download_firmware(self):
+    @pyqtSlot(str, int, str, bool, bool)
+    def download_firmware(self, source="online", model=0, url="", no_helper=False, save_as=False):
+        if self._busy or not 0 <= model <= len(MODELS):
+            return
+        options = {}
+        if source in ("installer", "app_exe"):
+            title = "选择官方安装包" if source == "installer" else "选择已解包的英云主程序"
+            path, _ = QFileDialog.getOpenFileName(None, title, "", "应用程序 (*.exe)")
+            if not path:
+                return
+            options[source] = Path(path)
+        elif url:
+            options["url"] = url
+        if no_helper:
+            options["allow_helper_download"] = False
+        if save_as:
+            output, _ = QFileDialog.getSaveFileName(None, "另存固件", "", "固件 (*.bin)")
+            if not output:
+                return
+            options["output"] = Path(output)
         if self._busy:
             return
-        expected = None
-        if self._state is not None:
-            expected = self._state.mouse_fwid or None
-            if expected is None and self._state.pairing is not None:
-                expected = self._state.pairing.firmware_id or None
+        expected = self._expected_fwid(model)
         self._busy = True
         self._upgrading = True
         self._upgrade_progress = 0
-        self._message = "正在从英菲克官网下载并提取固件…"
+        self._message = "正在提取固件…" if source != "online" else "正在下载并提取固件…"
         self.busyChanged.emit()
         self.upgradingChanged.emit()
         self.upgradeProgressChanged.emit()
         self.messageChanged.emit()
-        future = self.executor.submit(self._fetch_work, expected)
+        future = self.executor.submit(self._fetch_work, expected, options)
         future.add_done_callback(self._fetch_done)
 
     @pyqtSlot()
-    def upgrade_firmware(self):
+    @pyqtSlot(bool, int, str, str)
+    def upgrade_firmware(self, preview=False, model=0, device="", backup=""):
         if self._busy or not self._firmware_ready:
             return
         path = self._firmware_file
@@ -488,7 +611,22 @@ class Controller(QObject):
             self._message = str(error)
             self.messageChanged.emit()
             return
-        if self._firmware_needs_force and not self._force_upgrade:
+        if not 0 <= model <= len(MODELS):
+            return
+        expected = self._expected_fwid(0)
+        if model and expected and expected != self._expected_fwid(model):
+            self._message = "所选型号与当前设备不匹配。"
+            self.messageChanged.emit()
+            return
+        options = {}
+        if preview:
+            options["dry_run"] = True
+        else:
+            if device:
+                options["device"] = Path(device)
+            if backup:
+                options["backup_path"] = Path(backup)
+        if not preview and self._firmware_needs_force and not self._force_upgrade:
             self._message = (
                 "当前固件与所选版本相同或更高；"
                 "请先勾选「强制重刷相同版本/降级」。"
@@ -498,23 +636,23 @@ class Controller(QObject):
         self._busy = True
         self._upgrading = True
         self._upgrade_progress = 0
-        self._message = "正在升级固件，请勿断开 USB…"
+        self._message = "正在校验固件…" if preview else "正在升级固件，请勿断开 USB…"
         self.busyChanged.emit()
         self.upgradingChanged.emit()
         self.upgradeProgressChanged.emit()
         self.messageChanged.emit()
         future = self.executor.submit(
-            self._upgrade_work, path, self._force_upgrade
+            self._upgrade_work, path, self._force_upgrade, expected or self._expected_fwid(model), options
         )
         future.add_done_callback(self._upgrade_done)
 
-    def _fetch_work(self, expected):
+    def _fetch_work(self, expected, options):
         def progress(value: int, _message: str):
             self.upgradeProgressSignal.emit(value)
 
         try:
             path = firmware_module.fetch_firmware(
-                expected, progress=progress
+                expected, progress=progress, **options
             )
         except (DeviceError, OSError) as error:
             return False, str(error), ""
@@ -541,24 +679,23 @@ class Controller(QObject):
         self.upgradeProgressChanged.emit()
         self.messageChanged.emit()
 
-    def _upgrade_work(self, path: str, force: bool):
-        expected = None
-        if self._state is not None:
-            expected = self._state.mouse_fwid or None
-            if expected is None and self._state.pairing is not None:
-                expected = self._state.pairing.firmware_id or None
-
+    def _upgrade_work(self, path, force, expected, options):
         def progress(value: int, _message: str):
             self.upgradeProgressSignal.emit(value)
 
         try:
             result = firmware_module.upgrade_mouse(
-                path, expected_fwid=expected, progress=progress, force=force
+                path, expected_fwid=expected, progress=progress, force=force, **options
             )
         except (DeviceError, OSError) as error:
             return False, str(error)
         except Exception as error:  # noqa: BLE001
             return False, f"固件升级失败：{error}"
+        if options.get("dry_run"):
+            return True, (f"预演通过，未写入。Boot 0x{result.boot_fwid:08x} · "
+                          f"写入 {len(result.prepared.data)} 字节 · "
+                          f"appCS={result.prepared.app_checksum:04x} · "
+                          f"flashCS={result.prepared.flash_checksum:04x}")
         if result.confirmed:
             return (
                 True,

@@ -28,8 +28,18 @@ several devices match.
 
 ## Features
 
+- **Local profiles** — create, overwrite, copy, rename, delete, import and export Open INPHIC JSON snapshots.
+  Files live in `$XDG_CONFIG_HOME/open-inphic/profiles/` (by default `~/.config/open-inphic/profiles/`).
+  A full restore requires the same FWID and covers the four modes, active mode, shared DPI slots,
+  lighting except color, sleep and advanced settings. A single-mode restore copies the active
+  mode’s DPI and both rates, and requires a matching enabled DPI slot. Import only saves a file.
+  Back up before applying. Writes are verified individually and earlier changes can persist on failure.
+- **GUI controls** — edit inactive modes, disable unused slots, enable empty slots by setting
+  DPI, and set lighting direction. The firmware tab supports a local installer, extracted
+  application, dry runs and advanced options.
 - **Device status** — model, firmware, battery percentage, charging state and
   whether the mouse is currently online on the 2.4G link.
+- **Low battery** — the tray warns once at or below 20% when charging is not reported. It re-arms above 20%. Desktop alerts depend on system notification support.
 - **DPI** — read the sensor's DPI table, select the active DPI slot, change a
   slot's DPI value, and disable or re-enable slots.
 - **Report rate** — 125, 250, 500 or 1000 Hz for the 2.4G link and for the

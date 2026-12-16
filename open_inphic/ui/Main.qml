@@ -25,6 +25,26 @@ ApplicationWindow {
     }
     Component.onCompleted: backend.refresh()
 
+    function fetchFirmware(source) {
+        backend.download_firmware(source, firmwareModel.currentIndex, installerUrl.text.trim(),
+            noHelper.checked, saveFirmware.checked)
+    }
+
+    function syncSlot() {
+        const device = backend.device
+        const index = device.slotNumbers.indexOf(slotBox.currentIndex + 1)
+        dpiField.text = index < 0 ? "" : String(device.slotValues[index])
+    }
+
+    function syncMode() {
+        const device = backend.device
+        const mode = modeBox.currentIndex
+        slotBox.currentIndex = device.levels[mode] ?? -1
+        rateBox.currentIndex = device.rates[mode] ?? -1
+        usbRateBox.currentIndex = device.usbRates[mode] ?? -1
+        syncSlot()
+    }
+
     function syncSleep() {
         const device = window.backend.editor
         const bluetooth = sleepConnection.currentIndex === 1
@@ -34,12 +54,17 @@ ApplicationWindow {
 
     Connections {
         target: window.backend
+        function onProfileSelected(name) {
+            profilesBox.currentIndex = profilesBox.find(name)
+            profileName.clear()
+        }
         function onEditorChanged() {
             const device = window.backend.device
-            modeBox.currentIndex = device.modeIndex
-            slotBox.currentIndex = device.slotIndex
-            rateBox.currentIndex = device.rateIndex
-            usbRateBox.currentIndex = device.usbRateIndex
+            if (modeBox.currentIndex < 0 || modeBox.activeMode !== device.modeIndex)
+                modeBox.currentIndex = device.modeIndex
+            modeBox.activeMode = device.modeIndex
+            window.syncMode()
+            ledDirection.currentIndex = device.ledDirection
             ledEffectBox.currentIndex = device.ledEffectIndex
             ledBrightnessBox.currentIndex = device.ledBrightness
             ledSpeedBox.currentIndex = 3 - device.ledSpeed
@@ -51,8 +76,6 @@ ApplicationWindow {
             flagRippleControl.checked = device.flags.ripple_control
             flagMoveWakeUp.checked = device.flags.move_wake_up
             flagLineCorrect.checked = device.flags.line_correct
-            dpiField.text = slotBox.currentIndex < 0
-                ? "" : String(device.slotValues[slotBox.currentIndex])
         }
     }
 
@@ -64,12 +87,16 @@ ApplicationWindow {
         TabButton { text: "灯效与休眠" }
         TabButton { text: "高级功能" }
         TabButton { text: "固件升级" }
+        TabButton { text: "配置文件" }
     }
 
     footer: Label {
+        textFormat: Text.PlainText
         objectName: "operationStatus"
         padding: 10
         text: window.backend.message
+        maximumLineCount: 4
+        elide: Text.ElideRight
         wrapMode: Text.Wrap
     }
 
@@ -155,7 +182,7 @@ ApplicationWindow {
                 visible: tabs.currentIndex === 0
                 Label { text: "配置模式"; font.weight: Font.DemiBold }
                 Label {
-                    text: "每个配置分别记住当前 DPI 档位和两种连接的回报率。"
+                    text: "当前使用模式 " + window.backend.device.mode + "。选择模式即可编辑档位和回报率，点击切换配置才会激活。"
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
@@ -165,6 +192,8 @@ ApplicationWindow {
 
                     ComboBox {
                         id: modeBox
+                        property int activeMode: -1
+                        onActivated: window.syncMode()
                         objectName: "configMode"
                         Layout.fillWidth: true
                         model: window.backend.editor.modeLabels
@@ -189,7 +218,7 @@ ApplicationWindow {
                 Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: "选择档位后，可切换到该档，也可只修改该档的 DPI。数值越大，指针移动越快。"
+                    text: "档位数值由所有模式共享。保存数值可启用空档，正在使用的档位不能停用。"
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -198,20 +227,19 @@ ApplicationWindow {
                         id: slotBox
                         objectName: "dpiSlot"
                         Layout.fillWidth: true
-                        model: window.backend.editor.slotLabels
+                        model: window.backend.editor.allSlots
+                        readonly property bool used: window.backend.device.slotNumbers.includes(currentIndex + 1)
                         currentIndex: -1
                         enabled: window.editable
                         Accessible.name: "DPI 档位"
-                        onActivated: index => {
-                            dpiField.text = String(window.backend.device.slotValues[index])
-                        }
+                        onActivated: window.syncSlot()
                     }
 
                     Button {
                         objectName: "applySlot"
                         text: "切换档位"
-                        enabled: window.editable && slotBox.currentIndex >= 0
-                        onClicked: window.backend.set_slot(window.backend.device.slotNumbers[slotBox.currentIndex])
+                        enabled: window.editable && slotBox.used
+                        onClicked: window.backend.set_slot(slotBox.currentIndex + 1, modeBox.currentIndex)
                     }
                 }
 
@@ -235,13 +263,20 @@ ApplicationWindow {
 
                     Button {
                         objectName: "applyDpi"
-                        text: "保存数值"
+                        text: slotBox.used ? "保存数值" : "启用档位"
                         enabled: dpiField.enabled && dpiField.supported
                         onClicked: window.backend.set_dpi(
-                            window.backend.device.slotNumbers[slotBox.currentIndex],
+                            slotBox.currentIndex + 1,
                             Number(dpiField.text)
                         )
                     }
+                }
+                Button {
+                    objectName: "disableSlot"
+                    text: "停用所选档位"
+                    enabled: window.editable && slotBox.used
+                        && !window.backend.device.levels.includes(slotBox.currentIndex)
+                    onClicked: window.backend.disable_slot(slotBox.currentIndex + 1)
                 }
                 Label {
                     objectName: "dpiHint"
@@ -284,7 +319,7 @@ ApplicationWindow {
                         objectName: "applyRate"
                         text: "保存"
                         enabled: rateBox.enabled && rateBox.currentIndex >= 0
-                        onClicked: window.backend.set_rate(rateBox.currentIndex)
+                        onClicked: window.backend.set_rate(rateBox.currentIndex, modeBox.currentIndex)
                     }
                 }
 
@@ -307,7 +342,7 @@ ApplicationWindow {
                         objectName: "applyUsbRate"
                         text: "保存"
                         enabled: usbRateBox.enabled && usbRateBox.currentIndex >= 0
-                        onClicked: window.backend.set_usb_rate(usbRateBox.currentIndex)
+                        onClicked: window.backend.set_usb_rate(usbRateBox.currentIndex, modeBox.currentIndex)
                     }
                 }
             }
@@ -373,6 +408,18 @@ ApplicationWindow {
                                 Accessible.name: "速度"
                             }
                         }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: "方向"; Layout.preferredWidth: 52 }
+                            ComboBox {
+                                id: ledDirection
+                                objectName: "ledDirection"
+                                Layout.fillWidth: true
+                                model: ["反向", "正向"]
+                                enabled: window.editable
+                                Accessible.name: "灯效方向"
+                            }
+                        }
                     }
 
                     Button {
@@ -384,7 +431,8 @@ ApplicationWindow {
                         onClicked: window.backend.apply_led(
                             ledEffectBox.currentIndex,
                             ledBrightnessBox.visible ? ledBrightnessBox.currentIndex : window.backend.device.ledBrightness,
-                            ledSpeedBox.visible ? ledSpeedBox.currentIndex : 3 - window.backend.device.ledSpeed
+                            ledSpeedBox.visible ? ledSpeedBox.currentIndex : 3 - window.backend.device.ledSpeed,
+                            ledDirection.currentIndex
                         )
                     }
                 }
@@ -696,7 +744,7 @@ ApplicationWindow {
                         objectName: "downloadFirmware"
                         text: "在线获取固件"
                         enabled: !window.backend.busy
-                        onClicked: window.backend.download_firmware()
+                        onClicked: window.fetchFirmware("online")
                     }
 
                     Button {
@@ -706,6 +754,64 @@ ApplicationWindow {
                             && (!window.backend.firmwareNeedsForce
                                 || window.backend.forceUpgrade)
                         onClicked: upgradeDialog.open()
+                    }
+                }
+
+                RowLayout {
+                    enabled: !window.backend.busy
+                    Button {
+                        objectName: "chooseInstaller"
+                        text: "从安装包提取…"
+                        onClicked: window.fetchFirmware("installer")
+                    }
+                    Button {
+                        objectName: "previewFirmware"
+                        text: "仅预演"
+                        enabled: window.backend.firmwareReady
+                        onClicked: window.backend.upgrade_firmware(true, firmwareModel.currentIndex, "", "")
+                    }
+                }
+
+                CheckBox {
+                    id: advancedFirmware
+                    text: "型号与高级选项"
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    visible: advancedFirmware.checked
+                    enabled: !window.backend.busy
+                    ComboBox {
+                        id: firmwareModel
+                        objectName: "firmwareModel"
+                        Layout.fillWidth: true
+                        model: window.backend.firmwareModels
+                        Accessible.name: "固件目标型号"
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: "支持的接收器：" + window.backend.receiverModels.join("、")
+                    }
+                    Button {
+                        text: "从已解包的英云主程序提取…"
+                        onClicked: window.fetchFirmware("app_exe")
+                    }
+                    CheckBox { id: noHelper; text: "禁止下载解包辅助工具" }
+                    CheckBox { id: saveFirmware; text: "提取时另选固件保存路径" }
+                    TextField {
+                        id: installerUrl
+                        Layout.fillWidth: true
+                        placeholderText: "自定义安装包 URL（留空使用官方地址）"
+                    }
+                    TextField {
+                        id: bootNode
+                        Layout.fillWidth: true
+                        placeholderText: "USB / Bootloader 节点（留空自动查找）"
+                    }
+                    TextField {
+                        id: backupPath
+                        Layout.fillWidth: true
+                        placeholderText: "原 Flash 备份文件路径（留空自动生成）"
                     }
                 }
 
@@ -719,7 +825,97 @@ ApplicationWindow {
                 }
             }
 
+            Panel {
+                id: files
+                visible: tabs.currentIndex === 4
+                enabled: !window.backend.busy
+                readonly property bool selected: profilesBox.currentIndex >= 0
+                readonly property bool named: profileName.text.trim().length > 0
+
+                function run(action) {
+                    window.backend.profile_action(action, profilesBox.currentText,
+                        profileName.text.trim(), destination.currentIndex - 1)
+                }
+
+                Label { text: "本地配置文件"; font.weight: Font.DemiBold }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: "新建会读取鼠标的四个模式、DPI 档位、灯效和高级设置。导入只保存到本机。"
+                }
+                TextField {
+                    id: profileName
+                    objectName: "profileName"
+                    Layout.fillWidth: true
+                    maximumLength: 48
+                    placeholderText: "新建、导入、复制或重命名时填写新名称"
+                }
+                RowLayout {
+                    Button {
+                        objectName: "newProfile"
+                        text: "新建快照"
+                        enabled: files.named && window.editable
+                        onClicked: files.run("new")
+                    }
+                    Button { text: "导入…"; enabled: files.named; onClicked: files.run("import") }
+                }
+                ComboBox {
+                    id: profilesBox
+                    objectName: "profilesBox"
+                    Layout.fillWidth: true
+                    model: window.backend.profileNames
+                    displayText: currentIndex < 0 ? "暂无配置" : currentText
+                    Accessible.name: "本地配置文件"
+                }
+                GridLayout {
+                    columns: 3
+                    enabled: files.selected
+                    Button { text: "复制"; enabled: files.named; onClicked: files.run("copy") }
+                    Button { text: "重命名"; enabled: files.named; onClicked: files.run("rename") }
+                    Button { text: "导出…"; onClicked: files.run("export") }
+                    Button { text: "覆盖保存"; enabled: window.editable; onClicked: confirm.ask("update", text) }
+                    Button { text: "删除"; onClicked: confirm.ask("delete", text) }
+                }
+                Label { text: "应用到鼠标"; font.weight: Font.DemiBold }
+                ComboBox {
+                    id: destination
+                    objectName: "profileTarget"
+                    Layout.fillWidth: true
+                    model: ["完整恢复", "仅模式 1", "仅模式 2", "仅模式 3", "仅模式 4"]
+                    Accessible.name: "应用范围"
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: destination.currentIndex === 0
+                        ? "将覆盖四个模式和共享设置，并切换到保存时的模式。建议先新建快照备份。"
+                        : "只复制保存时活动模式的 DPI 和两种回报率，保留共享设置。对应 DPI 须已启用。"
+                }
+                Button {
+                    objectName: "applyProfile"
+                    text: "应用配置"
+                    enabled: window.editable && files.selected
+                    onClicked: confirm.ask("apply", destination.currentText)
+                }
+            }
         }
+    }
+
+    Dialog {
+        id: confirm
+        objectName: "profileConfirm"
+        property string action
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(window.width - 32, 380)
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        function ask(key, label) {
+            action = key
+            title = "确认" + label
+            open()
+        }
+        Label { text: profilesBox.currentText; wrapMode: Text.WrapAnywhere }
+        onAccepted: files.run(action)
     }
 
     Dialog {
@@ -742,13 +938,16 @@ ApplicationWindow {
                 Layout.fillWidth: true
             }
             Label {
-                text: "请确认鼠标已通过 USB 数据线连接。升级过程中不要断开 USB 或退出应用。升级前会自动把原 Flash 备份到用户主目录。"
+                text: "请确认鼠标已通过 USB 数据线连接。升级过程中不要断开 USB 或退出应用。升级前自动备份原 Flash。"
+                    + "\n目标：" + firmwareModel.currentText + " · " + (bootNode.text.trim() || "自动查找 USB")
+                    + "\n备份：" + (backupPath.text.trim() || "用户主目录")
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
         }
 
-        onAccepted: window.backend.upgrade_firmware()
+        onAccepted: window.backend.upgrade_firmware(false, firmwareModel.currentIndex,
+            bootNode.text.trim(), backupPath.text.trim())
     }
 
     component Panel: Frame {

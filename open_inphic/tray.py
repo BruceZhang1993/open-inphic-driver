@@ -5,6 +5,9 @@ from PyQt6.QtGui import QActionGroup, QColor, QIcon, QPainter, QPainterPath, QPe
 from PyQt6.QtWidgets import QMenu, QSystemTrayIcon
 
 
+LOW_BATTERY = 20
+
+
 def battery_icon(percent: int | None, charging: bool) -> QIcon:
     icon = QIcon()
     for size in (16, 22, 32, 48):
@@ -21,7 +24,7 @@ def battery_icon(percent: int | None, charging: bool) -> QIcon:
         if percent is None:
             painter.drawLine(11, 16, 18, 16)
         elif percent > 0:
-            fill = "#ef6975" if percent <= 20 else "#76d8a5"
+            fill = "#ef6975" if percent <= LOW_BATTERY else "#76d8a5"
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(fill))
             painter.drawRoundedRect(QRectF(5, 10.5, 19 * percent / 100, 11), 1.5, 1.5)
@@ -50,6 +53,7 @@ class Tray(QObject):
         self.window = window
         self.controller = controller
         self._icon_state = None
+        self._low_battery_notified = False
         self._effect_models = ()
         self.effect_actions = []
         self._exiting = False
@@ -122,6 +126,7 @@ class Tray(QObject):
         else:
             self.window.hide()
         self.icon.show()
+        self.sync()
         self.timer.start()
 
     def activate(self, reason):
@@ -191,6 +196,18 @@ class Tray(QObject):
         if self.controller.message:
             lines.append(self.controller.message)
         title = device["model"] if device["model"] != "—" else "X9 PRO"
+        if percent is not None and percent > LOW_BATTERY:
+            self._low_battery_notified = False
+        elif percent is not None and not charging:
+            status = f"电量低 · {status}"
+            lines.append("电量低，请及时充电。")
+            if (not self._low_battery_notified and not self._exiting
+                    and self.icon.isVisible() and self.icon.supportsMessages()):
+                self._low_battery_notified = True
+                self.icon.showMessage(
+                    "INPHIC 鼠标电量低", f"{title} 剩余电量 {percent}%，请及时充电。",
+                    QSystemTrayIcon.MessageIcon.Warning,
+                )
         self.status.setText(f"{title} · {status}")
         self.icon.setToolTip("\n".join(lines))
         self.refresh_action.setEnabled(not self.controller.busy and not self._exiting)

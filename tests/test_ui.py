@@ -124,6 +124,58 @@ class UiTest(unittest.TestCase):
         combo.setProperty("currentIndex", index)
         self.app.processEvents()
 
+    def test_edit_inactive_mode_and_slots(self):
+        self.select("configMode", 1)
+        QMetaObject.invokeMethod(self.item("configMode"), "activated", Q_ARG(int, 1))
+        self.assertEqual(self.item("pollingRate").property("currentIndex"), 3)
+        self.select("dpiSlot", 6)
+        self.assertFalse(self.item("applySlot").property("enabled"))
+        self.item("dpiValue").setProperty("text", "900")
+        self.click("applyDpi")
+        self.assertEqual(self.mouse.current.slots[7], 900)
+        self.assertEqual(self.item("configMode").property("currentIndex"), 1)
+        self.select("dpiSlot", 6)
+        self.click("applySlot")
+        self.assertEqual(self.mouse.settings.levels, (2, 6, 2, 2))
+        self.assertEqual(self.mouse.settings.mode, 0)
+        self.assertFalse(self.item("disableSlot").property("enabled"))
+        self.select("dpiSlot", 0)
+        self.click("disableSlot")
+        self.assertNotIn(1, self.mouse.current.slots)
+
+    def test_direction(self):
+        self.select("settingsTabs", 1)
+        self.select("ledDirection", 1)
+        self.click("applyLed")
+        self.assertEqual(self.mouse.settings.led.direction, 1)
+
+    def test_profile_actions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.controller._profiles = Path(directory) / "profiles"
+            self.select("settingsTabs", 4)
+            self.item("profileName").setProperty("text", "办公")
+            self.click("newProfile")
+            self.assertEqual(self.controller.profileNames, ["办公"])
+            self.mouse.set_mode(3)
+            self.click("applyProfile")
+            self.assertEqual(self.mouse.settings.mode, 3)
+            QMetaObject.invokeMethod(self.item("profileConfirm"), "accept")
+            self.settle()
+            self.assertEqual(self.mouse.settings.mode, 0)
+            run = self.controller.profile_action
+            run("copy", "办公", "游戏", -1)
+            self.assertEqual(self.item("profilesBox").property("currentText"), "游戏")
+            run("rename", "游戏", "绘图", -1)
+            run("delete", "办公", "", -1)
+            self.assertEqual(self.controller.profileNames, ["绘图"])
+            path = str(Path(directory) / "export.json")
+            with patch("open_inphic.gui.QFileDialog.getSaveFileName", return_value=(path, "")):
+                run("export", "绘图", "", -1)
+            with patch("open_inphic.gui.QFileDialog.getOpenFileName", return_value=(path, "")):
+                run("import", "", "办公", -1)
+            self.assertEqual(self.controller.profileNames, ["办公", "绘图"])
+            self.assertFalse(self.warnings, self.warnings)
+
     def test_qml_loads_without_warnings(self):
         self.assertEqual(self.warnings, [])
 
@@ -139,13 +191,13 @@ class UiTest(unittest.TestCase):
     def test_no_horizontal_overflow_at_minimum_width(self):
         names = (
             BUTTONS + FIRMWARE_BUTTONS + COMBOS + FIELDS + SWITCHES + PROGRESS
-            + CHECKS + ["scroll"]
+            + CHECKS + ["scroll", "ledDirection", "disableSlot", "profilesBox", "applyProfile"]
         )
         for width in (640, 520, 448):
             window = self.open_window(width)
             self.assertEqual(window.width(), width)
             tabs = window.findChild(QObject, "settingsTabs")
-            for page in range(4):
+            for page in range(5):
                 tabs.setProperty("currentIndex", page)
                 if page == 1:
                     window.findChild(QObject, "ledEffect").setProperty("currentIndex", 2)
@@ -219,11 +271,11 @@ class UiTest(unittest.TestCase):
 
         self.select("pollingRate", 1)
         self.click("applyRate")
-        self.assertEqual(self.mouse.calls[-1], ("rate", RATES[1], None))
+        self.assertEqual(self.mouse.calls[-1], ("rate", RATES[1], 2))
 
         self.select("usbPollingRate", 2)
         self.click("applyUsbRate")
-        self.assertEqual(self.mouse.calls[-1], ("usb_rate", RATES[2], None))
+        self.assertEqual(self.mouse.calls[-1], ("usb_rate", RATES[2], 2))
 
         self.select("settingsTabs", 1)
         self.select("ledEffect", 2)
@@ -343,6 +395,24 @@ class UiTest(unittest.TestCase):
         self.assertTrue(self.controller.firmwareReady)
         self.assertIn("X9", self.controller.firmwareFileInfo)
         self.assertIn("固件已获取", self.controller.message)
+
+    def test_local_installer_and_preview(self):
+        from test_firmware import image_bytes
+
+        self.select("settingsTabs", 3)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "x9.bin"
+            path.write_bytes(image_bytes())
+            installer = Path(directory) / "setup.exe"
+            with patch("open_inphic.gui.QFileDialog.getOpenFileName",
+                       return_value=(str(installer), "")), patch.object(
+                    firmware, "fetch_firmware", return_value=path) as fetch:
+                self.click("chooseInstaller")
+                self.assertEqual(fetch.call_args.kwargs["installer"], installer)
+            with patch.object(firmware, "upgrade_mouse", wraps=firmware.upgrade_mouse) as upgrade:
+                self.click("previewFirmware")
+                self.assertTrue(upgrade.call_args.kwargs["dry_run"])
+                self.assertIn("预演通过", self.controller.message)
 
     def test_firmware_same_version_requires_force(self):
         with tempfile.TemporaryDirectory() as directory:

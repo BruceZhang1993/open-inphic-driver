@@ -97,6 +97,35 @@ class TrayTest(unittest.TestCase):
             time.sleep(0.005)
         self.assertFalse(self.controller.busy)
 
+    def test_low_battery_notification_once_until_recovered(self):
+        def poll(percent, charging=False, online=True):
+            self.mouse.current = replace(self.mouse.current, battery=percent,
+                                         charging=charging, online=online)
+            self.controller.poll()
+            self.settle()
+
+        with patch.object(QSystemTrayIcon, "supportsMessages", return_value=True), \
+                patch.object(QSystemTrayIcon, "showMessage") as notify:
+            poll(20)
+            notify.assert_not_called()
+            self.tray.show(window_visible=False)
+            self.addCleanup(self.tray.timer.stop)
+            self.addCleanup(self.tray.icon.hide)
+            notify.assert_called_once()
+            self.assertIn("20%", notify.call_args.args[1])
+            poll(19)
+            poll(0, online=False)
+            poll(18)
+            self.assertEqual(notify.call_count, 1)
+            poll(21)
+            poll(10, charging=True)
+            poll(255)
+            poll(None)
+            self.assertEqual(notify.call_count, 1)
+            poll(0)
+            self.assertEqual(notify.call_count, 2)
+            self.assertIn("电量低", self.tray.status.text())
+
     def test_close_reopen_and_exit_from_tray(self):
         self.window.close()
         self.assertFalse(self.window.isVisible())

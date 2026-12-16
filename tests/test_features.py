@@ -69,6 +69,12 @@ class FakeMouse:
         self.current = replace(self.current, dpi_codes=bytes(codes),
                                dpi_table={code: 100 + 50 * code for code in range(255)})
 
+    def disable_slot(self, slot):
+        self.calls.append(("disable", slot))
+        codes = bytearray(self.current.dpi_codes)
+        codes[slot - 1] = 255
+        self.current = replace(self.current, dpi_codes=bytes(codes))
+
     def set_rate(self, rate, mode=None):
         self.calls.append(("rate", rate, mode))
         mode = self.settings.mode if mode is None else mode
